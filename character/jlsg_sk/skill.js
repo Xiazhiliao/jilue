@@ -10368,8 +10368,11 @@ const skills = {
 			if (index == 0) {
 				const lose_list = [],
 					map = await game.chooseAnyOL(event.targets, get.info(event.name).chooseToDiscard, [player]).forResult();
+				if (!map) {
+					return;
+				}
 				for (const target of event.targets) {
-					const result = map.get(target);
+					const result = map?.get(target);
 					if (result?.bool && result.cards?.length) {
 						lose_list.push([target, result.cards]);
 					}
@@ -10378,7 +10381,7 @@ const skills = {
 			} else {
 				await game.asyncDraw(event.targets);
 			}
-			await Promise.all(event.targets.map(target => target[index == 0 ? "phaseUse" : "phaseDiscard"]));
+			await Promise.all(event.targets.map(target => target[index == 0 ? "phaseUse" : "phaseDiscard"]()));
 		},
 		chooseToDiscard(current, source, eventId) {
 			return current.chooseToDiscard({

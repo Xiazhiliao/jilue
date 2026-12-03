@@ -1959,6 +1959,7 @@ const skills = {
 			const cards = get.cards(5);
 			if (!cards.length) {
 				game.log("牌堆没有牌");
+				evt.redo();
 				return;
 			}
 			await game.cardsGotoOrdering(cards);
