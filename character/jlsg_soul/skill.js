@@ -14687,7 +14687,7 @@ const skills = {
 							return;
 						} else if (get.position(card) != "h") {
 							return;
-						} else if (typeof card.number != "number" || card.number < 1) {
+						} else if (typeof card.number != "number" || card.number < 1 || !Number.isFinite(card.number)) {
 							return;
 						} else if (!["red", "black"].includes(get.color(card, false))) {
 							return;
@@ -14738,10 +14738,7 @@ const skills = {
 						return false;
 					}
 					if (event.name == "useCard") {
-						if (!get.is.ordinaryCard(event.card)) {
-							return false;
-						}
-						if (typeof event.card.number != "number" || event.card.number < 1) {
+						if (typeof event.card.number != "number" || event.card.number < 1 || !Number.isFinite(event.card.number)) {
 							return false;
 						} else if (!["red", "black"].includes(get.color(event.card, false))) {
 							return false;
