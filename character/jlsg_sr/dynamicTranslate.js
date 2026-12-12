@@ -3,6 +3,27 @@ import skills from "./skill.js";
 
 const { checkUpgrade } = skills["_jlsgsr_upgrade"];
 const dynamicTranslates = {
+	jlsg_shujian(player, skill) {
+		const upgrade = checkUpgrade(player, skill);
+		if (upgrade || player?.index) {
+			return `出牌阶段限两次，你可以获得一张临时【杀】并选择至少两名角色，令这些角色依次视为对下一个目标使用一张【决斗】（不能被【无懈可击】响应）。`;
+		}
+		return lib.translate[`${skill}_info`];
+	},
+	jlsg_manwu(player, skill) {
+		const upgrade = checkUpgrade(player, skill);
+		if (upgrade || player?.index) {
+			return `当你成为其他角色使用【杀】或【决斗】的目标时，你可以令其随机将一张方片手牌置于其的判定区，视为【乐不思蜀】。若其无法如此做，改为你随机获得其一张牌并令其失去1点体力。`;
+		}
+		return lib.translate[`${skill}_info`];
+	},
+	jlsg_baiyue(player, skill) {
+		const upgrade = checkUpgrade(player, skill);
+		if (upgrade || player?.index) {
+			return `结束阶段，你可以从弃牌堆随机获得红色牌直到以此法获得牌名相同的牌。然后你下次造成的伤害或施加的失去体力数值+2。`;
+		}
+		return lib.translate[`${skill}_info`];
+	},
 	jlsg_benxi(player, skill) {
 		const upgrade = checkUpgrade(player, skill);
 		if (upgrade || player?.index) {

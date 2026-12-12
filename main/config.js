@@ -74,6 +74,29 @@ let block = {
 	},
 	oldCharacterReplace = {
 		sr: {
+			jlsgsr_diaochan: {
+				name: "SR貂蝉",
+				init: "false",
+				item: {
+					false: "最新",
+					1: "一代",
+				},
+				jlsg_upgrade: true,
+				onclick(item) {
+					game.saveExtensionConfig("极略", "jlsgsr_diaochan", item);
+					if (item == "false" || Number(item) > 1) {
+						let upgradeList = game.getExtensionConfig("极略", "upgradeList") || [];
+						upgradeList.add("jlsgsr_diaochan");
+						game.saveExtensionConfig("极略", "upgradeList", upgradeList);
+					} else {
+						if (game.getExtensionConfig("极略", "upgradeList")?.includes("jlsgsr_diaochan")) {
+							let upgradeList = game.getExtensionConfig("极略", "upgradeList") || [];
+							upgradeList.remove("jlsgsr_diaochan");
+							game.saveExtensionConfig("极略", "upgradeList", upgradeList);
+						}
+					}
+				},
+			},
 			jlsgsr_machao: {
 				name: "SR马超",
 				init: "false",

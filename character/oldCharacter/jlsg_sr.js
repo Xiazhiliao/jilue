@@ -1,5 +1,131 @@
 import { lib, game, ui, get, ai, _status } from "../../../../noname.js";
 export default {
+	jlsgsr_diaochan: {
+		1: {
+			skill: {
+				jlsg_lijian: {
+					audio: "ext:极略/audio/skill:2",
+					srlose: true,
+					inherit: "lijian",
+				},
+				jlsg_manwu: {
+					audio: "ext:极略/audio/skill:1",
+					srlose: true,
+					enable: "phaseUse",
+					usable: 1,
+					filter(event, player) {
+						return game.hasPlayer(current => {
+							if (!current.hasSex("male") || current == player) {
+								return false;
+							}
+							return current.countCards("h");
+						});
+					},
+					filterTarget(card, player, target) {
+						if (!target.hasSex("male") || target == player) {
+							return false;
+						}
+						return target.countCards("h");
+					},
+					async content(event, trigger, player) {
+						const {
+							targets: [target],
+						} = event;
+						const result = await player
+							.choosePlayerCard(target, "h", true, "曼舞")
+							.set("prompt2", `请选择${get.translation(target)}要展示的一张手牌`)
+							.set("ai", button => {
+								const player = get.player(),
+									target = get.event().target;
+								if (event.visible || target.isUnderControl(true) || player.hasSkillTag("viewHandcard", null, target, true)) {
+									const card = button.link;
+									if (get.suit(card, target) == "diamond") {
+										return get.effect(target, get.autoViewAs({ name: "lebu" }, [card]), target, player);
+									}
+									return get.value(card, player);
+								}
+								return get.event().getRand();
+							})
+							.forResult();
+						if (!result?.bool || !result?.links?.length) {
+							return;
+						}
+						const card = result.links[0];
+						await player.showCards(card);
+						if (get.suit(card, target) == "diamond") {
+							if (target.canAddJudge({ name: "lebu", cards: [card] })) {
+								await target.addJudge("lebu", [card]);
+							}
+						} else {
+							if (lib.filter.canBeGained(card, player, target)) {
+								await player.gain(card, target, "give").set("visible", true);
+							}
+						}
+					},
+					ai: {
+						order: 9,
+						result: {
+							player: 1,
+							target(target, player) {
+								return get.effect(target, get.autoViewAs({ name: "lebu" }, "unsure"), target, target);
+							},
+						},
+					},
+				},
+				jlsg_baiyue: {
+					audio: "ext:极略/audio/skill:2",
+					srlose: true,
+					trigger: { player: "phaseJieshuBegin" },
+					filter(event, player) {
+						return game.hasPlayer2(current => {
+							if (current == player) {
+								return false;
+							}
+							return current
+								.getHistory("lose")
+								.map(evt => evt.cards.filterInD("d"))
+								.flat()
+								.unique().length;
+						});
+					},
+					async cost(event, trigger, player) {
+						const cards = [];
+						game.countPlayer2(current => {
+							if (current == player) {
+								return false;
+							}
+							let cardsx = current
+								.getHistory("lose")
+								.map(evt => evt.cards.filterInD("d"))
+								.flat()
+								.unique();
+							cards.addArray(cardsx);
+						});
+						const result = await player
+							.chooseCardButton("是否发动【拜月】？", cards)
+							.set("ai", button => {
+								return get.value(button.link, player);
+							})
+							.forResult();
+						event.result = {
+							bool: result?.bool,
+							cards: result?.links || [],
+						};
+					},
+					async content(event, trigger, player) {
+						await player.gain(event.cards, "gain2");
+					},
+				},
+			},
+			translate: {
+				jlsg_lijian: "离间",
+				jlsg_lijian_info: "出牌阶段限一次，你可以弃一张牌并选择两名其他男性角色。若如此做，视为其中一名男性角色对另一名男性角色使用一张【决斗】(该【决斗】不可被【无懈可击】响应)。",
+				jlsg_manwu_info: "出牌阶段限一次，你可以展示一名男性角色的一张手牌，若此牌为方片，将之置于该角色的判定区内，视为【乐不思蜀】；若不为方片，你获得之。",
+				jlsg_baiyue_info: "结束阶段，你可以获得本回合其他角色进入弃牌堆的一张牌。",
+			},
+			info: ["female", "qun", 3, ["jlsg_lijian", "jlsg_manwu", "jlsg_baiyue"], ["name:null|null"]],
+		},
+	},
 	jlsgsr_machao: {
 		1: {
 			skill: {

@@ -175,6 +175,16 @@ const skills = {
 		},
 		//属性突破列表
 		upgradeContent: {
+			jlsgsr_diaochan: {
+				"初始手牌数+3": async function (event, player, type) {
+					const { addGamgDrawNum } = get.info("_jlsgsr_upgrade").upgradeTemplate;
+					await addGamgDrawNum(event, player, { type, num: 3 });
+				},
+				"体力上限+1": async function (event, player, type) {
+					const { addMaxHp } = get.info("_jlsgsr_upgrade").upgradeTemplate;
+					await addMaxHp(event, player, { type, num: 1 });
+				},
+			},
 			jlsgsr_machao: {
 				"出【杀】次数+2": async function (event, player, type) {
 					const { addAttributeNum } = get.info("_jlsgsr_upgrade").upgradeTemplate;
@@ -1588,115 +1598,307 @@ const skills = {
 	},
 	jlsg_lijian: {
 		audio: "ext:极略/audio/skill:2",
-		srlose: true,
-		inherit: "lijian",
 	},
-	jlsg_manwu: {
-		audio: "ext:极略/audio/skill:1",
+	jlsg_shujian: {
 		srlose: true,
+		init2(player, skill) {
+			const { checkUpgrade } = get.info("_jlsgsr_upgrade");
+			const next = checkUpgrade(player, skill, true);
+		},
+		audio: "jlsg_lijian",
+		usable(skill, player) {
+			const { checkUpgrade } = get.info("_jlsgsr_upgrade");
+			const upgrade = checkUpgrade(player, skill);
+			return upgrade ? 2 : 1;
+		},
 		enable: "phaseUse",
-		usable: 1,
-		filter(event, player) {
+		filter() {
+			const card = get.autoViewAs({ name: "juedou", isCard: true, storage: { nowuxie: true } }, []);
 			return game.hasPlayer(current => {
-				if (!current.hasSex("male") || current == player) {
-					return false;
-				}
-				return current.countCards("h");
+				return game.hasPlayer(currentx => {
+					return current !== currentx && current.canUse(card, currentx, false, false);
+				});
 			});
 		},
+		selectTarget: [2, Infinity],
 		filterTarget(card, player, target) {
-			if (!target.hasSex("male") || target == player) {
-				return false;
+			card ??= get.autoViewAs({ name: "juedou", isCard: true, storage: { nowuxie: true } }, []);
+			return game.hasPlayer(current => target.canUse(card, current, false, false));
+		},
+		selectTargetAi(event, player) {
+			const evt = event || _status.event;
+			const cache = evt?.getTempCache?.("jlsg_shujian", "targets");
+			if (Array.isArray(cache)) {
+				return cache;
 			}
-			return target.countCards("h");
+			const store = list => {
+				evt?.putTempCache?.("jlsg_shujian", "targets", list);
+				return list;
+			};
+			const candidates = game.filterPlayer().sortBySeat(player);
+			const n = candidates.length;
+			if (n < 2) {
+				return store([]);
+			}
+			const vcard = get.autoViewAs({ name: "juedou", isCard: true, storage: { nowuxie: true } }, []);
+			// 有向边：from 视为对 to 使用【决斗】时，站在 player 立场的综合收益。
+			// get.effect 已合并“使用者收益×对使用者态度”与“目标损益×对目标态度”，
+			// 并计入杀的数量、体力、手牌数等修正；不可用边记为 -Infinity。
+			const edges = candidates.map((from, i) =>
+				candidates.map((to, j) => {
+					if (i === j || !from.canUse(vcard, to, false, false)) {
+						return -Infinity;
+					}
+					const value = get.effect_use(to, vcard, from, player);
+					return Number.isFinite(value) ? value : -Infinity;
+				})
+			);
+			let best = [];
+			let bestScore = -Infinity;
+			const order = [];
+			const used = new Array(n).fill(false);
+			// 枚举“有向环”：人数多时只做两人环兜底，避免阶乘搜索
+			if (n <= 10) {
+				const search = sum => {
+					const len = order.length;
+					if (len >= 2) {
+						const close = edges[order[len - 1]][order[0]];
+						if (Number.isFinite(close)) {
+							const total = sum + close;
+							if (total > bestScore + 1e-9 || (Math.abs(total - bestScore) <= 1e-9 && len < best.length)) {
+								bestScore = total;
+								best = order.map(i => candidates[i]);
+							}
+						}
+					}
+					if (len === n) {
+						return;
+					}
+					for (let i = 0; i < n; i++) {
+						if (used[i]) {
+							continue;
+						}
+						// 同一环旋转后边集相同，固定最小下标为起点，避免重复枚举
+						if (len && i < order[0]) {
+							continue;
+						}
+						const edge = len === 0 ? 0 : edges[order[len - 1]][i];
+						if (len && !Number.isFinite(edge)) {
+							continue;
+						}
+						used[i] = true;
+						order.push(i);
+						search(sum + edge);
+						order.pop();
+						used[i] = false;
+					}
+				};
+				search(0);
+			} else {
+				for (let i = 0; i < n; i++) {
+					for (let j = 0; j < n; j++) {
+						if (i === j) {
+							continue;
+						}
+						const score = edges[i][j] + edges[j][i];
+						if (Number.isFinite(score) && score > bestScore) {
+							bestScore = score;
+							best = [candidates[i], candidates[j]];
+						}
+					}
+				}
+			}
+			// 目标角色中包含玩家自己，则临时【杀】收益不计入技能发动收益
+			const shaBonus = best.includes(player) ? 0 : 2;
+			if (!best.length || bestScore + shaBonus <= 0) {
+				return store([]);
+			}
+			return store(best);
+		},
+		multiline: true,
+		async contentBefore(event, trigger, player) {
+			const { createTempCard } = lib.jlsg;
+			const sha = createTempCard("sha", null, null, null, true);
+			if (sha) {
+				await player.gain({ cards: [sha], animate: "gain2" });
+			}
 		},
 		async content(event, trigger, player) {
-			const {
-				targets: [target],
-			} = event;
-			const result = await player
-				.choosePlayerCard(target, "h", true, "曼舞")
-				.set("prompt2", `请选择${get.translation(target)}要展示的一张手牌`)
-				.set("ai", button => {
-					const player = get.player(),
-						target = get.event().target;
-					if (event.visible || target.isUnderControl(true) || player.hasSkillTag("viewHandcard", null, target, true)) {
-						const card = button.link;
-						if (get.suit(card, target) == "diamond") {
-							return get.effect(target, get.autoViewAs({ name: "lebu" }, [card]), target, player);
-						}
-						return get.value(card, player);
-					}
-					return get.event().getRand();
-				})
-				.forResult();
-			if (!result?.bool || !result?.links?.length) {
-				return;
-			}
-			const card = result.links[0];
-			await player.showCards(card);
-			if (get.suit(card, target) == "diamond") {
-				if (target.canAddJudge({ name: "lebu", cards: [card] })) {
-					await target.addJudge("lebu", [card]);
-				}
-			} else {
-				if (lib.filter.canBeGained(card, player, target)) {
-					await player.gain(card, target, "give").set("visible", true);
-				}
+			const { targets, target } = event;
+			const targetx = targets.slice().sortBySeat(target)[1];
+			const card = get.autoViewAs({ name: "juedou", isCard: true, storage: { nowuxie: true } }, []);
+			if (target.canUse(card, targetx, false, false)) {
+				await target.useCard({ card, cards: [], targets: [targetx], noai: target !== player });
 			}
 		},
 		ai: {
-			order: 9,
+			threaten: 3,
+			order: 7,
 			result: {
-				player: 1,
-				target(target, player) {
-					return get.effect(target, get.autoViewAs({ name: "lebu" }, "unsure"), target, target);
+				player(player, target) {
+					let targets = _status.event.getTempCache("jlsg_shujian", "targets");
+					if (!targets?.length) {
+						targets = get.info("jlsg_shujian").selectTargetAi(_status.event, player);
+					}
+					//避免在全场未知的情况下发动
+					if (!game.hasPlayer(current => current !== player && get.attitude(player, current) !== 0)) {
+						return 0;
+					}
+					if (Array.isArray(targets)) {
+						if (!target) {
+							return targets.length >= 2 ? 1 : 0;
+						}
+						const index = targets.indexOf(target);
+						if (index > -1) {
+							return targets.length - index;
+						}
+					}
+					return 0;
+				},
+				target(player, target) {
+					// 分值必须放在 result.player：result.target 会被 attitude 再乘一次，
+					// 敌人会翻转正负、中立角色会被乘成 0，无法精确控制集合与顺序。
+					return 0;
+				},
+			},
+		},
+	},
+	jlsg_manwu: {
+		srlose: true,
+		init2(player, skill) {
+			const { checkUpgrade } = get.info("_jlsgsr_upgrade");
+			const next = checkUpgrade(player, skill, true);
+		},
+		audio: "ext:极略/audio/skill:1",
+		trigger: {
+			target: "useCardToTarget",
+		},
+		filter(event, player) {
+			return event.player !== player && ["sha", "juedou"].includes(event.card.name);
+		},
+		async cost(event, trigger, player) {
+			const { checkUpgrade } = get.info("_jlsgsr_upgrade");
+			const upgrade = checkUpgrade(player, event.skill);
+			let prompt2 = `令其随机将一张方片手牌置于其的判定区，视为【乐不思蜀】。`;
+			if (upgrade) {
+				prompt2 += "若其无法如此做，改为你随机获得其一张牌并令其失去1点体力。";
+			}
+			event.result = await player
+				.chooseBool({
+					prompt: get.prompt(event.skill, trigger.player),
+					prompt2,
+					ai(event, player) {
+						const { checkUpgrade } = get.info("_jlsgsr_upgrade");
+						const upgrade = checkUpgrade(player, event.skill);
+						const target = event.getTrigger().player;
+						const bool = target.hasCards("h", card => get.suit(card) === "diamond");
+						if (!upgrade || (bool && event.getRand() < 0.5)) {
+							return get.effect(target, get.autoViewAs({ name: "lebu" }, "unsure"), target, player) > 0;
+						}
+						return get.effect(target, { name: "shunshou_copy2" }, player, player) + get.effect(target, { name: "losehp" }, player, player) > 0;
+					},
+				})
+				.forResult();
+		},
+		logTarget: "player",
+		async content(event, trigger, player) {
+			const [target] = event.targets;
+			const cards = target.getCards("h", card => get.suit(card) === "diamond");
+			let card = cards.find(card => target.canAddJudge(get.autoViewAs({ name: "lebu" }, [card]), target));
+			if (card) {
+				await target.addJudge(get.autoViewAs({ name: "lebu" }, [card]), [card]);
+				return;
+			}
+			const { checkUpgrade } = get.info("_jlsgsr_upgrade");
+			const upgrade = checkUpgrade(player, event.name);
+			if (!upgrade) {
+				return;
+			}
+			if (target.hasGainableCards("he", player)) {
+				await player.randomGain({ target });
+				await target.loseHp(1);
+			}
+		},
+		ai: {
+			effect: {
+				target_use(card, player, target) {
+					if (player === target || !["sha", "juedou"].includes(card.name) || target.storage.jlsg_manwu_check) {
+						return;
+					}
+					const { checkUpgrade } = get.info("_jlsgsr_upgrade");
+					const upgrade = checkUpgrade(player, "jlsg_manwu");
+					target.storage.jlsg_manwu_check = true;
+					const lebu = get.effect(player, get.autoViewAs({ name: "lebu" }, "unsure"), player) / 10,
+						shunshou = get.effect(player, { name: "shunshou_copy2" }, target) / 10,
+						losHp = get.effect(player, { name: "losehp" }, target) / 10;
+					delete target.storage.jlsg_manwu_check;
+					if (player.hasCards("h", card => get.suit(card) === "diamond")) {
+						return [1, 0, 1, lebu];
+					} else if (upgrade) {
+						return [1, shunshou / 2, 1, -shunshou / 2 + losHp];
+					}
 				},
 			},
 		},
 	},
 	jlsg_baiyue: {
-		audio: "ext:极略/audio/skill:2",
 		srlose: true,
-		trigger: { player: "phaseJieshuBegin" },
-		filter(event, player) {
-			return game.hasPlayer2(current => {
-				if (current == player) {
-					return false;
-				}
-				return current
-					.getHistory("lose")
-					.map(evt => evt.cards.filterInD("d"))
-					.flat()
-					.unique().length;
-			});
+		init2(player, skill) {
+			const { checkUpgrade } = get.info("_jlsgsr_upgrade");
+			const next = checkUpgrade(player, skill, true);
 		},
-		async cost(event, trigger, player) {
-			const cards = [];
-			game.countPlayer2(current => {
-				if (current == player) {
-					return false;
-				}
-				let cardsx = current
-					.getHistory("lose")
-					.map(evt => evt.cards.filterInD("d"))
-					.flat()
-					.unique();
-				cards.addArray(cardsx);
-			});
-			const result = await player
-				.chooseCardButton("是否发动【拜月】？", cards)
-				.set("ai", button => {
-					return get.value(button.link);
-				})
-				.forResult();
-			event.result = {
-				bool: result?.bool,
-				cards: result?.links || [],
-			};
+		audio: "ext:极略/audio/skill:2",
+		trigger: {
+			player: "phaseJieshuBegin",
+		},
+		filter() {
+			return ui.discardPile.hasChildNodes() !== false;
+		},
+		check(event, player) {
+			return get.effect(player, { name: "draw" }, player, player) > 0;
 		},
 		async content(event, trigger, player) {
-			await player.gain(event.cards, "gain2");
+			const names = [];
+			while (names.toUniqued().length === names.length) {
+				let card = get.discardPile(card => get.color(card) === "red", "random");
+				if (!card) {
+					game.log("弃牌堆中没有红色牌");
+					player.chat("获得了丨木");
+					break;
+				}
+				await player.gain({ cards: [card], animate: "gain2" });
+				names.push(card.name);
+			}
+			const { checkUpgrade } = get.info("_jlsgsr_upgrade");
+			const upgrade = checkUpgrade(player, event.name);
+			if (upgrade) {
+				player.addSkill(event.name + "_buff");
+			}
+		},
+		subSkill: {
+			buff: {
+				charlotte: true,
+				mark: true,
+				intro: {
+					content: "你下次造成的伤害或施加的失去体力数值+2",
+				},
+				trigger: {
+					source: "damageBegin1",
+					global: "loseHpBegin",
+				},
+				filter(event, player) {
+					if (event.name === "damage") {
+						return true;
+					}
+					return (event.source || event.getParent().player) === player;
+				},
+				forced: true,
+				async content(event, trigger, player) {
+					trigger.num += 2;
+					game.log(player, "令此次", trigger.name === "damage" ? "伤害" : "体力流失", "数值+2");
+					player.removeSkill(event.name);
+				},
+			},
 		},
 	},
 	jlsg_yinmeng: {
