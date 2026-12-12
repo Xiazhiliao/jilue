@@ -11,19 +11,26 @@ import { extensionDefaultPackage } from "./main/main.js";
 
 let changelog = `
 <a onclick="if (jlsg) jlsg.showRepo()" style="cursor: pointer;text-decoration: underline;">
-Visit Repository</a><br>
-群：702142668<br>
-备用群：1058928074<br>
+		Visit Repository
+</a><br>
+		群：702142668<br>
+		备用群：1058928074
+<br>
 <span onclick="if (jlsg) jlsg.openLink('https://keu1vrp2sz.feishu.cn/docx/CpsrdV4sDoazzUxzChMcqGjIneh')" 
-style="color: red; font-size: x-large;cursor: pointer;text-decoration: underline;">
-汇报bug点我（已无人受理）</span><br><span onclick="if (jlsg) jlsg.openLink('https://github.com/Xiazhiliao/jilue/issues')" 
-style="color: red; font-size: x-large;cursor: pointer;text-decoration: underline;">
-仓库issues反馈（可能受理）</span><br>
+	style="color: red; font-size: x-large;cursor: pointer;text-decoration: underline;">
+		汇报bug点我（已无人受理）
+</span><br>
+<span onclick="if (jlsg) jlsg.openLink('https://github.com/Xiazhiliao/jilue/issues')" 
+	style="color: red; font-size: x-large;cursor: pointer;text-decoration: underline;">
+		仓库issues反馈（可能受理）
+</span><br>
 
-<span style="font-size: large;">历史：</span><br>
+<span style="font-size: large;">
+		历史：
+</span><br>
 
 `;
-/*
+/*范例
 2025.05.26更新<br>
 &ensp; 更新武将<div style="display:inline; font-family: xingkai, xinwei;" data-nature="qunmm">SK葛玄</div><br>
 &ensp; 修复bug（观虚、羽化、星舞、同心、暴怒、离魂、储元、天辩）<br>
