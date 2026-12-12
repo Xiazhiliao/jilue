@@ -12356,6 +12356,13 @@ const skills = {
 		},
 	},
 	jlsg_hanyong: {
+		init2(player, skill) {
+			player.addExtraEquip(skill, "guanshi", true, player => player.hasEmptySlot(1) && lib.card.guanshi);
+			player.addExtraEquip(skill, "tengjia", false, player => player.hasEmptySlot(2) && lib.card.tengjia);
+		},
+		onremove(player, skill) {
+			player.removeExtraEquip(skill);
+		},
 		audio: "ext:极略/audio/skill:2",
 		group: ["jlsg_hanyong_guanshi", "jlsg_hanyong_tengjia1", "jlsg_hanyong_tengjia2", "jlsg_hanyong_tengjia3"],
 		subSkill: {

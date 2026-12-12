@@ -313,7 +313,6 @@ const skills = {
 			const hs = player.getCards("h").slice();
 			const given = [],
 				given_map = {};
-			let node = get.is.singleHandcard() ? player.node.handcards1 : player.node.handcards2;
 			while (hs.length) {
 				const { targets, cards } = await player
 					.chooseCardTarget({
@@ -16523,6 +16522,12 @@ const skills = {
 	},
 	jlsg_chejian: {
 		locked: true,
+		init2(player, skill) {
+			player.addExtraEquip(skill, "jlsg_cantianjishenmu", true);
+		},
+		onremove(player, skill) {
+			player.removeExtraEquip(skill);
+		},
 		audio: "ext:极略/audio/skill:2",
 		trigger: {
 			global: ["judge", "judgeEnd"],
