@@ -11138,14 +11138,6 @@ const skills = {
 			content: "expansion",
 			markcount: "expansion",
 		},
-		onremove(player, skill) {
-			for (let current of game.players) {
-				var cards = current.getExpansions(skill);
-				if (cards.length) {
-					current.loseToDiscardpile(cards);
-				}
-			}
-		},
 		usable: 2,
 		trigger: {
 			global: "useCard",
@@ -11225,7 +11217,10 @@ const skills = {
 						.getExpansions("jlsg_zhuxing")
 						.reverse()
 						.filter(card => {
-							return !lib.card[card.name]?.notarget && lib.card[card.name]?.enable;
+							if (lib.card[card.name]?.notarget || !lib.card[card.name]?.enable) {
+								return false;
+							}
+							return lib.jlsg.canUse(player, card, event.player, false, false);
 						});
 					return `${get.translation(cards)}`;
 				},
@@ -11234,7 +11229,10 @@ const skills = {
 						.getExpansions("jlsg_zhuxing")
 						.reverse()
 						.filter(card => {
-							return !lib.card[card.name]?.notarget && lib.card[card.name]?.enable;
+							if (lib.card[card.name]?.notarget || !lib.card[card.name]?.enable) {
+								return false;
+							}
+							return lib.jlsg.canUse(player, card, event.player, false, false);
 						});
 					let eff = cards.reduce((num, card) => num + get.effect(event.player, get.autoViewAs(card, []), player, player), 0);
 					return eff > 0;
@@ -11247,6 +11245,8 @@ const skills = {
 							break;
 						}
 						if (lib.card[card.name]?.notarget || !lib.card[card.name]?.enable) {
+							continue;
+						} else if (!lib.jlsg.canUse(player, card, event.player, false, false)) {
 							continue;
 						}
 						const [suit, number, name, nature] = get.cardInfo(card);
@@ -11305,16 +11305,16 @@ const skills = {
 				.forResult();
 			if (typeChoose.control != "cancel2") {
 				let name, type;
-				switch (typeChoose.control) {
-					case "选项一":
+				switch (typeChoose.index) {
+					case 0:
 						name = "sha";
 						type = "征伐";
 						break;
-					case "选项二":
+					case 1:
 						name = "tao";
 						type = "宁息";
 						break;
-					case "选项三":
+					case 2:
 						name = null;
 						type = "混沌";
 						break;
@@ -12274,8 +12274,7 @@ const skills = {
 								cards = [];
 							let num = 3,
 								cardList = lib.inpile.filter(name => get.type(name) == "basic");
-							while (num > 0) {
-								num--;
+							while (num-- > 0) {
 								let card = createTempCard(cardList.randomGet());
 								if (card) {
 									cards.push(card);
@@ -12283,8 +12282,7 @@ const skills = {
 							}
 							num = 3;
 							cardList = lib.inpile.filter(name => get.type2(name) == "trick");
-							while (num > 0) {
-								num--;
+							while (num-- > 0) {
 								let card = createTempCard(cardList.randomGet());
 								if (card) {
 									cards.push(card);
@@ -12302,8 +12300,7 @@ const skills = {
 								cards = [],
 								cardList = lib.inpile.filter(name => get.type(name) == "basic");
 							let num = 6;
-							while (num > 0) {
-								num--;
+							while (num-- > 0) {
 								let card = createTempCard(cardList.randomGet());
 								if (card) {
 									cards.push(card);
@@ -12321,8 +12318,7 @@ const skills = {
 								cards = [];
 							let num = 3,
 								cardList = lib.inpile.filter(name => get.type(name) == "basic");
-							while (num > 0) {
-								num--;
+							while (num-- > 0) {
 								let card = createTempCard(cardList.randomGet());
 								if (card) {
 									cards.push(card);
@@ -12330,8 +12326,7 @@ const skills = {
 							}
 							num = 2;
 							cardList = lib.inpile.filter(name => get.type2(name) == "equip");
-							while (num > 0) {
-								num--;
+							while (num-- > 0) {
 								let card = createTempCard(cardList.randomGet());
 								if (card) {
 									cards.push(card);
@@ -12349,8 +12344,7 @@ const skills = {
 								cards = [],
 								cardList = lib.inpile.filter(name => get.type(name) == "equip");
 							let num = 4;
-							while (num > 0) {
-								num--;
+							while (num-- > 0) {
 								let card = createTempCard(cardList.randomGet());
 								if (card) {
 									cards.push(card);
@@ -12387,8 +12381,7 @@ const skills = {
 								cards = [];
 							let num = 3,
 								cardList = lib.inpile.filter(name => get.type(name) == "trick");
-							while (num > 0) {
-								num--;
+							while (num-- > 0) {
 								let card = createTempCard(cardList.randomGet());
 								if (card) {
 									cards.add(card);
@@ -12396,8 +12389,7 @@ const skills = {
 							}
 							num = 2;
 							cardList = lib.inpile.filter(name => get.type2(name) == "equip");
-							while (num > 0) {
-								num--;
+							while (num-- > 0) {
 								let card = createTempCard(cardList.randomGet());
 								if (card) {
 									cards.push(card);
@@ -12415,8 +12407,7 @@ const skills = {
 								cards = [],
 								cardList = lib.inpile.filter(name => get.type2(name) == "trick");
 							let num = 5;
-							while (num > 0) {
-								num--;
+							while (num-- > 0) {
 								let card = createTempCard(cardList.randomGet());
 								if (card) {
 									cards.push(card);
@@ -12434,8 +12425,7 @@ const skills = {
 								cards = [],
 								cardList = lib.inpile.filter(name => get.type(name) == "trick");
 							let num = 5;
-							while (num > 0) {
-								num--;
+							while (num-- > 0) {
 								let card = createTempCard(cardList.randomGet());
 								if (card) {
 									cards.push(card);
@@ -12453,8 +12443,7 @@ const skills = {
 								cards = [],
 								cardList = lib.inpile.filter(name => get.type(name, false) == "delay");
 							let num = 5;
-							while (num > 0) {
-								num--;
+							while (num-- > 0) {
 								let card = createTempCard(cardList.randomGet());
 								if (card) {
 									cards.push(card);
@@ -12480,8 +12469,7 @@ const skills = {
 								const type = ["basic", "trick", "equip"].randomGet(),
 									list = [];
 								let cardList = lib.inpile.filter(name => get.type2(name, player) == type);
-								while (num > 0) {
-									num--;
+								while (num-- > 0) {
 									let card = lib.jlsg.createTempCard(cardList.randomGet(), null, null, null, true);
 									if (card) {
 										list.add(card);
@@ -12687,9 +12675,8 @@ const skills = {
 					{
 						str: "连续进行六次判定，结果为：红桃，增加1点体力上限并回复1点体力；黑桃，失去1点体力；梅花，随机弃置一点手牌；方片，摸四张牌",
 						async content(event, trigger, player) {
-							let num = 0;
-							while (num < 6) {
-								num++;
+							let num = 6;
+							while (num-- > 0) {
 								if (!player.isIn()) {
 									break;
 								}
@@ -12726,9 +12713,8 @@ const skills = {
 					{
 						str: "连续进行六次判定，结果为：红桃，摸牌数+1；黑桃，失去1点体力；梅花，手牌上限+1；方片，使用【杀】次数上限+1",
 						async content(event, trigger, player) {
-							let num = 0;
-							while (num < 6) {
-								num++;
+							let num = 6;
+							while (num-- > 0) {
 								if (!player.isIn()) {
 									break;
 								}
@@ -13152,7 +13138,7 @@ const skills = {
 					},
 				};
 			})(),
-			TYPE_NAME: { 征伐: "选项一", 宁息: "选项二", 混沌: "选项三" },
+			TYPE_NAME: { 征伐: 0, 宁息: 1, 混沌: 2 },
 			pool(type) {
 				return Object.values(get.info("jlsg_lingze").getEffects[type]);
 			},
@@ -13212,7 +13198,7 @@ const skills = {
 				if (rule) {
 					return this.TYPE_NAME[rule];
 				}
-				const order = ["宁息", "征伐", "混沌"];
+				const order = Object.keys(this.TYPE_NAME);
 				const list = order.map(type => [type, this.typeValue(type, S, veto)]).sort((a, b) => b[1] - a[1]);
 				if (list[0][1] === -Infinity) {
 					return this.TYPE_NAME["宁息"];
