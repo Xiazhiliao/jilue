@@ -7307,17 +7307,426 @@ const skills = {
 					}
 				},
 			};
-			const triggersList = ["准备阶段，", "判定阶段开始时，", "摸牌阶段开始时，", "出牌阶段开始时，", "出牌阶段结束时，", "弃牌阶段开始时，", "弃牌阶段结束时，", "结束阶段，", "每回合限X次(X: 1-3)，当你的判定牌生效后，", "每回合限X次(X: 1-3)，当你获得牌后，", "每回合限X次(X: 1-3)，当你使用基本牌后，", "每回合限X次(X: 1-3)，当你使用锦囊牌后，", "每回合限X次(X: 1-3)，当你使用装备牌后，", "每回合限X次(X: 1-3)，当你使用红色牌后，", "每回合限X次(X: 1-3)，当你使用黑色牌后，", "每回合限X次(X: 1-3)，当你成为非延时锦囊牌的目标后，", "每回合限X次(X: 1-3)，当你失去装备区里的牌后，", "每回合限X次(X: 1-3)，当你成为【杀】的目标时，", "每回合限X次(X: 1-3)，当你成为【杀】的目标后，", "每回合限X次(X: 1-3)，当你使用或打出【杀】时，", "每回合限X次(X: 1-3)，当你使用或打出【闪】时，", "每回合限X次(X: 1-3)，当你造成伤害时，", "每回合限X次(X: 1-3)，当你造成伤害后，", "每回合限X次(X: 1-3)，当你受到伤害时，", "每回合限X次(X: 1-3)，当你受到伤害后，", "每回合限X次(X: 1-3)，当你回复体力或加体力上限后，", "每回合限X次(X: 1-3)，当你失去体力或减体力上限后，", "每回合限X次(X: 1-3)，当你进入濒死状态时，", "每回合限X次(X: 1-3)，当你脱离濒死状态后，", "每回合限X次(X: 1-3)，当你获得技能后，", "每回合限X次(X: 1-3)，当你失去技能后，", "每回合限X次(X: 1-3)，当你横置/重置/翻面后，"];
+			const triggersList = get.info(event.name).triggerList;
 			let choices = triggersList.randomGets(3).map(s => s.replace(`每回合限X次(X: 1-3)`, `每回合限${Math.floor(event.getRand() * 3) + 1}次`));
 			const chooseTrigger = await player
 				.chooseControlList("请选择机关技能的发动时机", choices)
-				.set("ai", () => Math.floor(get.event().getRand() * _status.event.choiceList.length))
+				.set("ai", (event, player) => {
+					const list = get.event().choiceList || [],
+						info = get.info("jlsg_tiangong");
+					let index = 0,
+						value = -Infinity;
+					for (let i = 0; i < list.length; i++) {
+						const score = info.getTriggerValue(list[i], player);
+						if (score > value) {
+							index = i;
+							value = score;
+						}
+					}
+					return index;
+				})
 				.forResult();
 			if (chooseTrigger.control == "cancel2") {
 				return;
 			}
 			let choice = choices[chooseTrigger.index];
 			let skillInfo = "锁定技，" + choice;
+			const bool = get.info(event.name).triggerTransform(choice, skill);
+			if (bool === false) {
+				console.error("jlsg_tiangong description not found", choice);
+				return;
+			}
+			const triggerName = choice;
+			choices = Object.keys(get.info("jlsg_tiangong").targetFilters);
+			// safe guard
+			if (!game.hasPlayer(p => p.hasSex("male"))) {
+				choices.remove("所有男性角色");
+			}
+			if (!game.hasPlayer(p => p.hasSex("female"))) {
+				choices.remove("所有女性角色");
+			}
+			for (let group of lib.group) {
+				if (!game.hasPlayer(p => p.group == group)) {
+					choices.remove(`所有${lib.translate[group]}势力角色`);
+				}
+			}
+			const targetFilters = choices.randomGets(3);
+			// increae chance
+			if (!targetFilters.includes("你") && Math.random() < 0.3) {
+				targetFilters[2] = "你";
+				targetFilters.randomSort();
+			} else if (!targetFilters.includes("所有其他角色") && Math.random() < 0.3) {
+				targetFilters[2] = "所有其他角色";
+				targetFilters.randomSort();
+			}
+			const chooseTargetFilter = await player
+				.chooseControlList(`###请选择机关技能的作用目标###${skillInfo}...`, targetFilters, true)
+				.set("ai", (event, player) => {
+					const list = get.event().choiceList || [],
+						info = get.info("jlsg_tiangong");
+					let index = 0,
+						value = -Infinity;
+					for (let i = 0; i < list.length; i++) {
+						const score = info.getTargetFilterValue(list[i], player);
+						if (score > value) {
+							index = i;
+							value = score;
+						}
+					}
+					return index;
+				})
+				.forResult();
+			if (chooseTargetFilter.control == "cancel2") {
+				return;
+			}
+			choice = targetFilters[chooseTargetFilter.index];
+			skillInfo += choice;
+			const filterName = choice;
+			skill.targetFilter = get.info("jlsg_tiangong").targetFilters[choice];
+			if (!skill.targetFilter) {
+				console.error("jlsg_tiangong description not found", choice);
+				return;
+			}
+			choices = Object.keys(get.info("jlsg_tiangong").effects);
+			if (skillInfo.includes("所有")) {
+				choices = choices.filter(c => !get.info("jlsg_tiangong").effects[c].multi);
+			}
+			const effects = choices.randomGets(3);
+			const chooseEffect = await player
+				.chooseControlList(`###请选择机关技能的作用效果###${skillInfo}...`, effects, true)
+				.set("ai", (event, player) => {
+					const { choiceList: list = [], filterName } = get.event(),
+						info = get.info("jlsg_tiangong");
+					let index = 0,
+						value = -Infinity;
+					for (let i = 0; i < list.length; i++) {
+						const score = info.getEffectValue(list[i], player, filterName);
+						if (score > value) {
+							index = i;
+							value = score;
+						}
+					}
+					return index;
+				})
+				.set("filterName", filterName)
+				.forResult();
+			if (chooseEffect.control == "cancel2") {
+				return;
+			}
+			choice = effects[chooseEffect.index];
+			skillInfo += choice + "。";
+			const { content, positive, groupType = null } = get.info("jlsg_tiangong").effects[choice];
+			if (!content) {
+				console.error("jlsg_tiangong description not found", content);
+				return;
+			}
+			skill.effect = content;
+			skill.positive = positive;
+			if (groupType) {
+				skill.groupType = groupType;
+			}
+			const list = game.filterPlayer().reduce((arr, current) => {
+				arr.addArray(
+					current
+						.getSkills(null, false, false)
+						.filter(s => s.startsWith("jlsg_tiangong_jiguan_"))
+						.map(s => lib.translate[s])
+				);
+				return arr.unique();
+			}, []);
+			const translate = get
+				.info("jlsg_tiangong")
+				.skillName.filter(i => !list.includes(i))
+				.randomGet();
+			game.broadcastAll(
+				function (skill, name, translate, info) {
+					lib.skill[name] = skill;
+					lib.translate[name] = translate;
+					lib.translate[name + "_info"] = info;
+				},
+				skill,
+				skill.name,
+				translate,
+				skillInfo
+			);
+			const chooseTarget = await player
+				.chooseTarget(`###请选择获得机关${lib.translate[skill.name]}技能的角色###${skillInfo}`, (_, player, target) => target.getSkills(null, false, false).filter(s => s.startsWith("jlsg_tiangong_jiguan_")).length < 7, true)
+				.set("ai", target => {
+					const info = get.info("jlsg_tiangong"),
+						{ player, infox } = get.event();
+					return info.getHolderValue(target, player, infox);
+				})
+				.set("info", { effect: choice, filter: filterName, trigger: triggerName })
+				.forResult();
+			if (!chooseTarget?.bool || !chooseTarget?.targets?.length) {
+				return;
+			}
+			player.line(chooseTarget.targets[0]);
+			await chooseTarget.targets[0].addSkills(skill.name);
+		},
+		/**
+		 * AI：评估机关技能各发动时机的期望收益。
+		 * 效果要等机关技能创建完毕才确定，所以时机本身以「可靠性」为主：
+		 * 自身阶段类时机每回合必定触发，使用牌类时机取决于手牌，受击类时机取决于对手。
+		 * 再按体力、手牌与残局程度修正，避免残血时仍选择纯进攻时机。
+		 */
+		getTriggerValue(desc, player) {
+			let name = desc,
+				cnt = 1;
+			const match = desc.match(/每回合限(\d+)次，(.*)/);
+			if (match) {
+				cnt = parseInt(match[1]);
+				name = match[2];
+			}
+			name = name.replace(/，$/, "");
+			const table = {
+				准备阶段: 8,
+				判定阶段开始时: 6.5,
+				摸牌阶段开始时: 8,
+				出牌阶段开始时: 9,
+				出牌阶段结束时: 7.5,
+				弃牌阶段开始时: 6.5,
+				弃牌阶段结束时: 6.5,
+				结束阶段: 8,
+				当你的判定牌生效后: 3.5,
+				当你获得牌后: 9,
+				当你使用基本牌后: 8,
+				当你使用锦囊牌后: 7.5,
+				当你使用装备牌后: 3.5,
+				当你使用红色牌后: 7,
+				当你使用黑色牌后: 7,
+				当你成为非延时锦囊牌的目标后: 3.5,
+				当你失去装备区里的牌后: 2.5,
+				"当你成为【杀】的目标时": 5,
+				"当你成为【杀】的目标后": 5,
+				"当你使用或打出【杀】时": 6,
+				"当你使用或打出【闪】时": 6,
+				当你造成伤害时: 3.5,
+				当你造成伤害后: 3.5,
+				当你受到伤害时: 5.5,
+				当你受到伤害后: 5,
+				当你回复体力或加体力上限后: 3,
+				当你失去体力或减体力上限后: 3,
+				当你进入濒死状态时: 2.5,
+				当你脱离濒死状态后: 2.5,
+				当你获得技能后: 4,
+				当你失去技能后: 3,
+				"当你横置/重置/翻面后": 2,
+			};
+			if (typeof table[name] != "number") {
+				return 0;
+			}
+			// 每回合限X次：可触发次数越多，长期收益越高
+			let value = table[name] + (cnt - 1) * 0.6;
+			const defensive = ["当你受到伤害时", "当你受到伤害后", "当你成为【杀】的目标时", "当你成为【杀】的目标后", "当你进入濒死状态时", "当你脱离濒死状态后", "当你失去体力或减体力上限后"];
+			const gainCard = ["摸牌阶段开始时", "当你获得牌后"];
+			const useCard = ["当你使用基本牌后", "当你使用锦囊牌后", "当你使用红色牌后", "当你使用黑色牌后", "当你使用装备牌后", "当你使用或打出【杀】时", "当你使用或打出【闪】时"];
+			if (defensive.includes(name)) {
+				if (player.hp <= 1) {
+					value += 2.5;
+				} else if (player.isDamaged()) {
+					value += 1.2;
+				}
+				// 残局缺少翻盘手段时，防守型时机更值得投资
+				if (game.players.length <= 3) {
+					value += 0.8;
+				}
+			}
+			if (gainCard.includes(name)) {
+				if (player.countCards("h") <= 1) {
+					value += 1.5;
+				} else if (player.countCards("h") >= 4) {
+					value -= 0.5;
+				}
+			}
+			if (useCard.includes(name) && !player.countCards("h")) {
+				value -= 2;
+			}
+			// 连招：【天工】授予机关技能时会令角色获得技能，可立即触发「获得技能后」
+			if (name == "当你获得技能后") {
+				value += 2.5;
+			}
+			// 连招：【玲珑】消耗技能会触发「失去技能后」，两者可循环配合
+			if (name == "当你失去技能后" && player.hasSkill("jlsg_linglong")) {
+				value += 2;
+			}
+			return value;
+		},
+		/**
+		 * AI：评估机关技能作用目标集合的价值。
+		 * 此时效果尚未确定，因此只衡量集合本身的倾向：
+		 * 优先选择「自己/友方」为主的目标集合，随机集合按期望折扣。
+		 */
+		getTargetFilterValue(desc, player) {
+			const info = get.info("jlsg_tiangong");
+			const filter = info.targetFilters[desc];
+			if (!filter) {
+				return -100;
+			}
+			let best = -100;
+			for (const holder of game.filterPlayer(current => info.countMachineSkills(current) < 7)) {
+				const targets = filter(holder) || [];
+				if (!targets.length) {
+					continue;
+				}
+				let value = 0,
+					allFriend = true,
+					allEnemy = true;
+				for (const target of targets) {
+					const sign = get.sgn(get.attitude(player, target));
+					value += target == player ? 1.8 : sign;
+					if (sign <= 0) {
+						allFriend = false;
+					}
+					if (sign >= 0) {
+						allEnemy = false;
+					}
+				}
+				// 目标倾向越单一，后续越容易配合受益类或伤害类效果
+				if (allFriend) {
+					value += 0.5;
+				} else if (allEnemy) {
+					value += 0.4;
+				}
+				// 随机集合不可控，按期望打折
+				if (desc.startsWith("随机")) {
+					value *= 0.6;
+				}
+				// 机关技能的持有者本身也会因此获得一个技能
+				value += holder == player ? 1.2 : get.sgn(get.attitude(player, holder)) * 0.8;
+				if (value > best) {
+					best = value;
+				}
+			}
+			return best;
+		},
+		/**
+		 * AI：评估机关技能具体效果的价值。
+		 * 以效果自带的 positive 为基础，再排除两类不可接受的选择：
+		 * 令自己不可控地失去技能（可能丢掉【天工】/【玲珑】），以及令自己或友方进入濒死。
+		 */
+		getEffectValue(desc, player, filterKey = "你") {
+			const info = get.info("jlsg_tiangong");
+			const effect = info.effects[desc];
+			if (!effect || typeof effect.positive != "function") {
+				return 0;
+			}
+			const filter = info.targetFilters[filterKey] || info.targetFilters["你"];
+			const targets = filter(player) || [];
+			if (!targets.length) {
+				return -100;
+			}
+			let value = effect.positive(targets, player, player);
+			if (typeof value != "number" || !isFinite(value)) {
+				value = 0;
+			}
+			// 归一化，避免个别效果数值尺度过大压过风险判断
+			value = Math.max(-12, Math.min(12, value));
+			const friends = targets.filter(target => target == player || get.attitude(player, target) > 0);
+			if (desc == "随机失去一个技能") {
+				// 自己失去的技能不可控，等同于赌博，直接放弃
+				if (targets.includes(player)) {
+					return -50;
+				}
+				value -= friends.length * 3;
+			}
+			const damage = {
+				受到1点伤害: 1,
+				受到1点火焰伤害: 1,
+				受到1点雷电伤害: 1,
+				失去1点体力: 1,
+				失去2点体力: 2,
+				失去1点体力然后摸五张牌: 1,
+			}[desc];
+			if (damage) {
+				for (const target of friends) {
+					if (target.hp <= damage) {
+						return -50;
+					}
+					value -= damage;
+				}
+			}
+			if (desc == "减1点体力上限") {
+				for (const target of friends) {
+					if (target.maxHp <= 1) {
+						return -50;
+					}
+					value -= 1;
+				}
+			}
+			if (targets.includes(player)) {
+				// 手牌或体力吃紧时，补充资源的选项更优先
+				if (desc.includes("摸") && player.countCards("h") <= 1) {
+					value += 1.5;
+				}
+				if (desc.includes("回复") && player.isDamaged()) {
+					value += 1.5;
+				}
+			}
+			return value;
+		},
+		/**
+		 * AI：评估机关技能的授予对象。
+		 * 机关技能是永久增益，也是【玲珑】唯一的消耗资源，因此优先留给自己；
+		 * 交给敌方会因为目标集合为空或效果重复而收益失控，需要额外扣分。
+		 */
+		getHolderValue(target, player, info) {
+			const skillInfo = get.info("jlsg_tiangong");
+			const filter = skillInfo.targetFilters[info.filter] || skillInfo.targetFilters["你"];
+			const effect = skillInfo.effects[info.effect];
+			if (!filter || !effect) {
+				return 0;
+			}
+			const targets = filter(target) || [];
+			// 目标集合为空时机关技能永远无法发动，等同于空放
+			if (!targets.length) {
+				return -20;
+			}
+			let value = 0;
+			if (typeof effect.positive == "function") {
+				value = effect.positive(targets, target, player);
+				if (typeof value != "number" || !isFinite(value)) {
+					value = 0;
+				}
+				value = Math.max(-12, Math.min(12, value));
+			}
+			if (target == player) {
+				value += 2.5;
+				// 机关技能是【玲珑】的消耗品，数量过少时更该留给自己
+				if (skillInfo.countMachineSkills(target) < 3) {
+					value += 1;
+				}
+			} else {
+				value += get.sgn(get.attitude(player, target)) * 1.5;
+			}
+			// 连招：机关技能的被授予者会获得技能，可立即触发「获得技能后」
+			if (info.trigger && info.trigger.includes("获得技能后")) {
+				value += 2;
+			}
+			// 接近七个上限时继续叠加会挤占后续【天工】的授予空间
+			if (skillInfo.countMachineSkills(target) >= 6) {
+				value -= 0.5;
+			}
+			return value;
+		},
+		countMachineSkills(player) {
+			return player.getSkills(null, false, false).filter(s => s.startsWith("jlsg_tiangong_jiguan_")).length;
+		},
+		get skillName() {
+			let Heaven = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸"],
+				Earth = ["子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥"],
+				result = [];
+			for (let i of Heaven) {
+				for (let j of Earth) {
+					result.add(i + j);
+				}
+			}
+			delete this.skillName;
+			this.skillName = result;
+			return result;
+		},
+		triggerList: ["准备阶段，", "判定阶段开始时，", "摸牌阶段开始时，", "出牌阶段开始时，", "出牌阶段结束时，", "弃牌阶段开始时，", "弃牌阶段结束时，", "结束阶段，", "每回合限X次(X: 1-3)，当你的判定牌生效后，", "每回合限X次(X: 1-3)，当你获得牌后，", "每回合限X次(X: 1-3)，当你使用基本牌后，", "每回合限X次(X: 1-3)，当你使用锦囊牌后，", "每回合限X次(X: 1-3)，当你使用装备牌后，", "每回合限X次(X: 1-3)，当你使用红色牌后，", "每回合限X次(X: 1-3)，当你使用黑色牌后，", "每回合限X次(X: 1-3)，当你成为非延时锦囊牌的目标后，", "每回合限X次(X: 1-3)，当你失去装备区里的牌后，", "每回合限X次(X: 1-3)，当你成为【杀】的目标时，", "每回合限X次(X: 1-3)，当你成为【杀】的目标后，", "每回合限X次(X: 1-3)，当你使用或打出【杀】时，", "每回合限X次(X: 1-3)，当你使用或打出【闪】时，", "每回合限X次(X: 1-3)，当你造成伤害时，", "每回合限X次(X: 1-3)，当你造成伤害后，", "每回合限X次(X: 1-3)，当你受到伤害时，", "每回合限X次(X: 1-3)，当你受到伤害后，", "每回合限X次(X: 1-3)，当你回复体力或加体力上限后，", "每回合限X次(X: 1-3)，当你失去体力或减体力上限后，", "每回合限X次(X: 1-3)，当你进入濒死状态时，", "每回合限X次(X: 1-3)，当你脱离濒死状态后，", "每回合限X次(X: 1-3)，当你获得技能后，", "每回合限X次(X: 1-3)，当你失去技能后，", "每回合限X次(X: 1-3)，当你横置/重置/翻面后，"],
+		triggerTransform(choice, skill) {
 			const match = choice.match(/每回合限(\d+)次，(.*)/);
 			if (match) {
 				skill.cnt = parseInt(match[1]);
@@ -7503,121 +7912,9 @@ const skills = {
 					};
 					break;
 				default:
-					console.error("jlsg_tiangong description not found", choice);
-					return;
+					return false;
 			}
-			choices = Object.keys(get.info("jlsg_tiangong").targetFilters);
-			// safe guard
-			if (!game.hasPlayer(p => p.hasSex("male"))) {
-				choices.remove("所有男性角色");
-			}
-			if (!game.hasPlayer(p => p.hasSex("female"))) {
-				choices.remove("所有女性角色");
-			}
-			for (let group of lib.group) {
-				if (!game.hasPlayer(p => p.group == group)) {
-					choices.remove(`所有${lib.translate[group]}势力角色`);
-				}
-			}
-			const targetFilters = choices.randomGets(3);
-			// increae chance
-			if (!targetFilters.includes("你") && Math.random() < 0.3) {
-				targetFilters[2] = "你";
-				targetFilters.randomSort();
-			} else if (!targetFilters.includes("所有其他角色") && Math.random() < 0.3) {
-				targetFilters[2] = "所有其他角色";
-				targetFilters.randomSort();
-			}
-			const chooseTargetFilter = await player
-				.chooseControlList(`###请选择机关技能的作用目标###${skillInfo}...`, targetFilters, true)
-				.set("ai", () => Math.floor(get.event().getRand() * _status.event.choiceList.length))
-				.forResult();
-			if (chooseTargetFilter.control == "cancel2") {
-				return;
-			}
-			choice = targetFilters[chooseTargetFilter.index];
-			skillInfo += choice;
-			skill.targetFilter = get.info("jlsg_tiangong").targetFilters[choice];
-			if (!skill.targetFilter) {
-				console.error("jlsg_tiangong description not found", choice);
-				return;
-			}
-			choices = Object.keys(get.info("jlsg_tiangong").effects);
-			if (skillInfo.includes("所有")) {
-				choices = choices.filter(c => !get.info("jlsg_tiangong").effects[c].multi);
-			}
-			const effects = choices.randomGets(3);
-			const chooseEffect = await player
-				.chooseControlList(`###请选择机关技能的作用效果###${skillInfo}...`, effects, true)
-				.set("ai", () => Math.floor(get.event().getRand() * _status.event.choiceList.length))
-				.forResult();
-			if (chooseEffect.control == "cancel2") {
-				return;
-			}
-			choice = effects[chooseEffect.index];
-			skillInfo += choice + "。";
-			const { content, positive, groupType = null } = get.info("jlsg_tiangong").effects[choice];
-			if (!content) {
-				console.error("jlsg_tiangong description not found", content);
-				return;
-			}
-			skill.effect = content;
-			skill.positive = positive;
-			if (groupType) {
-				skill.groupType = groupType;
-			}
-			const list = game.filterPlayer().reduce((arr, current) => {
-				arr.addArray(
-					current
-						.getSkills(null, false, false)
-						.filter(s => s.startsWith("jlsg_tiangong_jiguan_"))
-						.map(s => lib.translate[s])
-				);
-				return arr.unique();
-			}, []);
-			const translate = get
-				.info("jlsg_tiangong")
-				.skillName.filter(i => !list.includes(i))
-				.randomGet();
-			game.broadcastAll(
-				function (skill, name, translate, info) {
-					lib.skill[name] = skill;
-					lib.translate[name] = translate;
-					lib.translate[name + "_info"] = info;
-				},
-				skill,
-				skill.name,
-				translate,
-				skillInfo
-			);
-			const chooseTarget = await player
-				.chooseTarget(`###请选择获得机关${lib.translate[skill.name]}技能的角色###${skillInfo}`, (_, player, target) => target.getSkills(null, false, false).filter(s => s.startsWith("jlsg_tiangong_jiguan_")).length < 7, true)
-				.set("ai", target => {
-					const players = get.event().targetFilter(target),
-						player = get.player();
-					return get.event().positive(players, target, player);
-				})
-				.set("positive", positive)
-				.set("targetFilter", skill.targetFilter)
-				.forResult();
-			if (!chooseTarget?.bool || !chooseTarget?.targets?.length) {
-				return;
-			}
-			player.line(chooseTarget.targets[0]);
-			await chooseTarget.targets[0].addSkills(skill.name);
-		},
-		get skillName() {
-			let Heaven = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸"],
-				Earth = ["子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥"],
-				result = [];
-			for (let i of Heaven) {
-				for (let j of Earth) {
-					result.add(i + j);
-				}
-			}
-			delete this.skillName;
-			this.skillName = result;
-			return result;
+			return true;
 		},
 		get targetFilters() {
 			let result = {
@@ -8389,21 +8686,8 @@ const skills = {
 			return get.info("jlsg_linglong").validTargets(player, event.removeSkill).length;
 		},
 		async cost(event, trigger, player) {
-			const { validTargets, validSkillsOthers } = get.info(event.skill);
-			const targets = validTargets(player, trigger.removeSkill),
-				list = {};
-			for (let target of targets) {
-				if (!list[target.playerid]) {
-					list[target.playerid] = {};
-				}
-				const skills = validSkillsOthers(target);
-				for (let skill of skills) {
-					const { targetFilter, positive } = lib.skill[skill];
-					const targets1 = targetFilter(target);
-					let eff = positive(targets1, target, player);
-					list[target.playerid][skill] = eff;
-				}
-			}
+			const { validTargets } = get.info(event.skill);
+			const targets = validTargets(player, trigger.removeSkill);
 			let prompt = `###${get.prompt("jlsg_linglong")}###选择失去技能的角色`;
 			if (trigger.name == "changeSkills") {
 				prompt += `来抵消失去${trigger.removeSkill.map(s => `【${get.translation(s)}】`).join("")}`;
@@ -8419,16 +8703,13 @@ const skills = {
 				.chooseTarget(prompt, (_, player, target) => {
 					return _status.event.targets.includes(target);
 				})
-				.set("ai", target => 20 - Math.min(Object.values(get.event().choice[target.playerid])))
+				.set("ai", target => get.info("jlsg_linglong").getTargetValue(target, get.player(), get.event().getParent().getTrigger()))
 				.set("targets", targets)
-				.set("choice", list)
 				.forResult();
-			event.result.cost_data = { list };
 		},
 		async content(event, trigger, player) {
 			const {
 				targets: [target],
-				cost_data: { list },
 			} = event;
 			let skills, removeSkill;
 			if (target == player) {
@@ -8443,9 +8724,10 @@ const skills = {
 					.chooseButton([`玲珑:请选择${get.translation(target)}失去的技能`, [skills.map(s => [s, get.translation(s)]), "tdnodes"]])
 					.set("forced", true)
 					.set("ai", button => {
-						return 20 - get.event().choice[button.link];
+						const { target, player } = get.event();
+						return get.info("jlsg_linglong").getSkillLoseValue(target, player, button.link);
 					})
-					.set("choice", list[target.playerid]);
+					.set("target", target);
 				if (trigger.name == "changeSkills" && trigger.removeSkill.length > 1) {
 					next.set("selectButton", [1, trigger.removeSkill.length]);
 				}
@@ -8471,6 +8753,7 @@ const skills = {
 				const next = player.chooseButton([`玲珑:请选择${get.translation(removeSkill.length)}个技能不被失去`, [trigger.removeSkill.map(s => [s, get.translation(s)]), "tdnodes"]]);
 				next.set("forced", true);
 				next.set("selectButton", removeSkill.length);
+				next.set("ai", button => get.info("jlsg_linglong").getSkillValue(button.link, get.player()));
 				const chooseRetain = await next.forResult();
 				if (!chooseRetain.bool) {
 					return;
@@ -8511,6 +8794,105 @@ const skills = {
 				result.push(player);
 			}
 			return result;
+		},
+		/**
+		 * AI：估算一个非初始技能对持有者的价值。
+		 * 机关技能的价值由自身效果决定；其余技能无法精确评估，
+		 * 但初始技能是武将的立身之本，价值必须远高于任何机关技能。
+		 */
+		getSkillValue(skill, holder) {
+			const info = lib.skill[skill];
+			if (info && typeof info.positive == "function" && typeof info.targetFilter == "function") {
+				const targets = info.targetFilter(holder) || [];
+				let value = targets.length ? info.positive(targets, holder, holder) : 0;
+				if (typeof value != "number" || !isFinite(value)) {
+					value = 1;
+				}
+				return Math.max(1, Math.min(6, Math.abs(value) / 3));
+			}
+			if (holder.getStockSkills().includes(skill)) {
+				return 12;
+			}
+			return 5;
+		},
+		/**
+		 * AI：评估玲珑要规避的效果对玩家的威胁。
+		 * 伤害类以「是否进入濒死」为最高权重，体力上限则是长期资源，
+		 * 失去技能类按被夺走的技能价值换算。
+		 */
+		getTriggerValue(player, trigger) {
+			if (trigger.name == "changeSkills") {
+				let value = 0;
+				for (const skill of trigger.removeSkill) {
+					value += get.info("jlsg_linglong").getSkillValue(skill, player);
+				}
+				return value;
+			}
+			const num = typeof trigger.num == "number" ? trigger.num : 1;
+			// 体力上限降到 0 会直接濒死，属于必须规避的情况
+			if (trigger.name == "loseMaxHp") {
+				if (player.maxHp <= num) {
+					return 200;
+				}
+				return num * 3 + (player.maxHp <= num + 1 ? 4 : 0);
+			}
+			const remain = player.hp - num;
+			let value = num * 1.8;
+			if (remain <= 0) {
+				value += 120;
+			} else if (remain == 1) {
+				value += 3;
+			}
+			if (player.hp <= 1) {
+				value += 2;
+			}
+			return value;
+		},
+		/**
+		 * AI：评估玲珑的目标选择。
+		 * 选择自己时，代价是一个非初始技能；选择其他角色时，效果改由该角色承担，
+		 * 因此对敌方是「规避效果 + 削弱对手」的双赢，对友方则要额外扣分。
+		 */
+		getTargetValue(target, player, trigger) {
+			const info = get.info("jlsg_linglong");
+			const gain = info.getTriggerValue(player, trigger);
+			if (gain <= 0) {
+				return 0;
+			}
+			if (target == player) {
+				const skills = info.validSkillsSelf(player, trigger.removeSkill);
+				if (!skills.length) {
+					return 0;
+				}
+				const cost = Math.min(...skills.map(skill => info.getSkillValue(skill, player)));
+				return gain - cost;
+			}
+			const skills = info.validSkillsOthers(target);
+			if (!skills.length) {
+				return 0;
+			}
+			const sgn = get.sgn(get.attitude(player, target));
+			if (!sgn) {
+				return 0;
+			}
+			const cost = Math.min(...skills.map(skill => info.getSkillValue(skill, target)));
+			// 失去技能类效果无法转移，指定他人只相当于取消该效果
+			if (trigger.name == "changeSkills") {
+				return gain - sgn * cost;
+			}
+			// 其余效果改由该角色承担：敌方承担是双赢，友方承担需要更谨慎
+			const weight = sgn < 0 ? 1.1 : 0.85;
+			return gain - sgn * (gain + cost) * weight;
+		},
+		/**
+		 * AI：选择要让目标失去的技能，敌方取价值最高的，友方取价值最低的。
+		 */
+		getSkillLoseValue(target, player, skill) {
+			const value = get.info("jlsg_linglong").getSkillValue(skill, target);
+			if (target == player) {
+				return -value;
+			}
+			return get.sgn(get.attitude(player, target)) < 0 ? value : -value;
 		},
 	},
 	jlsg_bamen: {
