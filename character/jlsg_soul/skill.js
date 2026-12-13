@@ -7456,7 +7456,7 @@ const skills = {
 						{ player, infox } = get.event();
 					return info.getHolderValue(target, player, infox);
 				})
-				.set("info", { effect: choice, filter: filterName, trigger: triggerName })
+				.set("infox", { effect: choice, filter: filterName, trigger: triggerName })
 				.forResult();
 			if (!chooseTarget?.bool || !chooseTarget?.targets?.length) {
 				return;

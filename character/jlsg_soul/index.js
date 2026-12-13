@@ -14,6 +14,7 @@ import { characterSort, characterSortTranslate } from "./sort.js";
 export default {
 	name: "jlsg_soul",
 	connect: true,
+	//connectBanned: ["jlsg_sp_diaochan"],
 	character: { ...characters },
 	characterSort: {
 		//jlsg_soul: characterSort,
