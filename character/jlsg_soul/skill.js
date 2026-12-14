@@ -764,10 +764,10 @@ const skills = {
 							if (!player.hasSkill("jlsg_qixing")) {
 								return;
 							}
-							let card = get.cards(1, true);
-							if (card) {
+							let cards = get.cards(1, true);
+							if (cards?.length) {
 								game.log(player, "将牌堆顶的一张牌置入「星」");
-								await player.addToExpansion({ cards: [card], animate: "draw", gaintag: ["jlsg_qixing"] });
+								await player.addToExpansion({ cards, animate: "draw", gaintag: ["jlsg_qixing"] });
 							}
 						}
 					} else {
