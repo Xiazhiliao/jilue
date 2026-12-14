@@ -10002,7 +10002,7 @@ const skills = {
 				trigger: { global: "dyingAfter" },
 				filter(event, player) {
 					const info = player.getStorage("jlsg_quanxiang_loseHp", []);
-					if (!info.length) {
+					if (!info.length || !event.player.isIn()) {
 						return false;
 					}
 					return event.player === info[0] && event.reason === info[1];
@@ -10061,8 +10061,8 @@ const skills = {
 			zongshi: {
 				inherit: "jyzongshi",
 				audio: "jlsg_gushe",
-				frequent(event, player) {
-					return this.check(event, player);
+				frequent() {
+					return get.info("jlsg_gushe_zongshi").check.apply(this, arguments);
 				},
 			},
 		},
