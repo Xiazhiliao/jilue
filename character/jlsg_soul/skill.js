@@ -10032,7 +10032,7 @@ const skills = {
 		audio: "ext:极略/audio/skill:3",
 		logAudio(event, player, triggername, _, costResult) {
 			// 按计策类型播放语音：下策1、中策2、上策3
-			const index = get.info("jlsg_lunce").LUNCE_AUDIO_TYPES.indexOf(costResult?.cost_data?.type);
+			const index = ["bottom", "mid", "top"].indexOf(costResult?.cost_data?.type);
 			return index < 0 ? "ext:极略/audio/skill:3" : [`ext:极略/audio/skill/jlsg_lunce${index + 1}.mp3`];
 		},
 		trigger: {
@@ -10042,30 +10042,37 @@ const skills = {
 			return get.info("jlsg_lunce").lunceAvailableTypes(player).length > 0;
 		},
 		async cost(event, trigger, player) {
-			const types = get.info("jlsg_lunce").lunceAvailableTypes(player);
+			const { lunceAvailableTypes, lunceDrawCandidates, lunceGuardAI, lunceBestPlan, lunceChoose } = get.info(event.skill);
+			const types = lunceAvailableTypes(player);
 			if (!types.length) {
 				return;
 			}
 			// 本次论策的候选条件与候选效果（只抽取一次，供目标选择与后续选择共用）
-			const candidates = get.info("jlsg_lunce").lunceDrawCandidates(types);
+			const candidates = lunceDrawCandidates(types);
 			// 每个候选目标的最优计策方案，缓存起来避免 chooseTarget 重复评估同一目标
 			const planCache = new Map();
 			const evaluate = target => {
 				if (!planCache.has(target)) {
 					planCache.set(
 						target,
-						get.info("jlsg_lunce").lunceGuardAI(() => get.info("jlsg_lunce").lunceBestPlan(player, target, types, candidates))
+						lunceGuardAI(() => lunceBestPlan(player, target, types, candidates))
 					);
 				}
 				return planCache.get(target);
 			};
+			for (const current of game.players) {
+				evaluate(current);
+			}
 			const chooseTarget = await player
-				.chooseTarget(`###论策：请选择一名角色令其获得计策`)
-				.set("ai", target => {
-					// AI：为所有候选目标分别计算“最优计策”的期望收益，取期望收益最高者
-					const plan = evaluate(target);
-					return plan && Number.isFinite(plan.ev) ? plan.ev : -1;
+				.chooseTarget({
+					prompt: `###论策：请选择一名角色令其获得计策`,
+					ai(target) {
+						// AI：为所有候选目标分别计算“最优计策”的期望收益，取期望收益最高者
+						const plan = get.event().planCache.get(target);
+						return plan && Number.isFinite(plan.ev) ? plan.ev : -1;
+					},
 				})
+				.set("planCache", planCache)
 				.forResult();
 			const [target] = chooseTarget?.bool ? chooseTarget.targets || [] : [];
 			if (!target) {
@@ -10075,7 +10082,7 @@ const skills = {
 			if (!plan) {
 				return;
 			}
-			const selection = await get.info("jlsg_lunce").lunceChoose(player, types, candidates.filters, candidates.contents, plan);
+			const selection = await lunceChoose(player, types, candidates.filters, candidates.contents, plan);
 			if (!selection) {
 				return;
 			}
@@ -10092,11 +10099,12 @@ const skills = {
 				return;
 			}
 			const { type, filter: filterInfo, content: contentInfo } = costData;
-			const typeName = get.info("jlsg_lunce").LUNCE_TYPE_NAME[type];
+			const { LUNCE_TYPE_NAME, lunceSkillName } = get.info(event.name);
+			const typeName = LUNCE_TYPE_NAME[type];
 			if (!typeName) {
 				return;
 			}
-			const skillName = get.info("jlsg_lunce").lunceSkillName(player, type);
+			const skillName = lunceSkillName(player, type);
 			const skill = {
 				// 展示与 AI 估算所需的静态数据，随动态技能一起序列化到其它客户端
 				jlsg_lunce_extraInfo: {
@@ -10192,22 +10200,18 @@ const skills = {
 		LUNCE_TYPE_NAME: { top: "上策", mid: "中策", bottom: "下策" },
 		// 计策类型 -> 【栖凤】storage 下标（[回复体力, 摸牌数, 火焰伤害]）
 		LUNCE_QIFENG_INDEX: { mid: 0, bottom: 1, top: 2 },
-		// 语音编号：下策1、中策2、上策3
-		LUNCE_AUDIO_TYPES: ["bottom", "mid", "top"],
-		LUNCE_SKILL_PREFIX: "jlsg_lunce_",
 		// 计策完成给庞统的固定收益估值（1点体力上限），以及拥有〖栖凤〗时按类型强化的收益估值
-		LUNCE_COMPLETE_VALUE: 1,
 		LUNCE_QIFENG_VALUE: { top: 1.2, mid: 0.8, bottom: 0.8 },
 		/** 生成 `source` 给予的 `type` 类计策的技能名 */
 		lunceSkillName(source, type) {
-			return `${get.info("jlsg_lunce").LUNCE_SKILL_PREFIX}${source.playerid}_${type}`;
+			return `jlsg_lunce_${source.playerid}_${type}`;
 		},
 		/**
 		 * 解析计策技能名
 		 * @returns {{ playerid: string, type: string } | null} 不是计策技能时返回 null
 		 */
 		lunceParseSkillName(name) {
-			const prefix = get.info("jlsg_lunce").LUNCE_SKILL_PREFIX;
+			const prefix = "jlsg_lunce_";
 			if (typeof name != "string" || !name.startsWith(prefix)) {
 				return null;
 			}
@@ -10227,8 +10231,9 @@ const skills = {
 		},
 		/** 尚未发放的计策类型（任一存活角色持有该类型计策时视为已发放） */
 		lunceAvailableTypes(source) {
-			return get.info("jlsg_lunce").LUNCE_TYPES.filter(type => {
-				const skillName = get.info("jlsg_lunce").lunceSkillName(source, type);
+			const { LUNCE_TYPES, lunceSkillName } = get.info("jlsg_lunce");
+			return LUNCE_TYPES.filter(type => {
+				const skillName = lunceSkillName(source, type);
 				return !game.hasPlayer(current => current.getSkills(null, false, false).includes(skillName));
 			});
 		},
@@ -10246,10 +10251,11 @@ const skills = {
 		 */
 		lunceDrawCandidates(types) {
 			const filters = {},
-				contents = {};
+				contents = {},
+				{ lunceDrawByPair, lunceFilters, lunceContents } = get.info("jlsg_lunce");
 			for (const type of types) {
-				filters[type] = get.info("jlsg_lunce").lunceDrawByPair(get.info("jlsg_lunce").lunceFilters[type]);
-				contents[type] = get.info("jlsg_lunce").lunceContents[type].randomGets(3);
+				filters[type] = lunceDrawByPair(lunceFilters[type]);
+				contents[type] = lunceContents[type].randomGets(3);
 			}
 			return { filters, contents };
 		},
@@ -10259,7 +10265,7 @@ const skills = {
 		 * - 拥有〖栖凤〗时还会按计策类型强化其结算数值（上策：火焰伤害+1；中策：回复体力+1；下策：摸牌数+1）
 		 */
 		lunceCompleteReward(player, type) {
-			let reward = get.info("jlsg_lunce").LUNCE_COMPLETE_VALUE;
+			let reward = 1;
 			if (player.hasSkill("jlsg_qifeng")) {
 				reward += get.info("jlsg_lunce").LUNCE_QIFENG_VALUE[type] || 0;
 			}
@@ -10290,6 +10296,7 @@ const skills = {
 		 */
 		lunceBestPlan(player, target, types, candidates) {
 			let best = null;
+			const { lunceCompleteReward, lunceCompleteRate } = get.info("jlsg_lunce");
 			for (const type of types) {
 				const contentList = candidates.contents[type] || [];
 				let content = null,
@@ -10304,10 +10311,10 @@ const skills = {
 				if (!content) {
 					continue;
 				}
-				const reward = get.info("jlsg_lunce").lunceCompleteReward(player, type);
+				const reward = lunceCompleteReward(player, type);
 				for (const filter of candidates.filters[type] || []) {
 					const ease = filter.easy(target);
-					const rate = get.info("jlsg_lunce").lunceCompleteRate(ease, target);
+					const rate = lunceCompleteRate(ease, target);
 					const ev = rate * (effectValue + reward);
 					if (!best || ev > best.ev) {
 						best = { type, filter, content, ease, rate, effect: effectValue, reward, ev };
@@ -10377,18 +10384,19 @@ const skills = {
 		 */
 		async lunceChoose(player, types, filters, contents, plan) {
 			const planType = plan?.type;
+			const { LUNCE_TYPE_NAME, lunceChooseControl } = get.info("jlsg_lunce");
 			while (true) {
-				const typeIndex = await get.info("jlsg_lunce").lunceChooseControl(
+				const typeIndex = await lunceChooseControl(
 					player,
 					"论策：选择计策类型",
-					types.map(type => get.info("jlsg_lunce").LUNCE_TYPE_NAME[type]),
+					types.map(type => LUNCE_TYPE_NAME[type]),
 					planType ? types.indexOf(planType) : -1
 				);
 				if (typeIndex == null) {
 					return null;
 				}
 				const type = types[typeIndex];
-				const typeName = get.info("jlsg_lunce").LUNCE_TYPE_NAME[type];
+				const typeName = LUNCE_TYPE_NAME[type];
 				const needType = plan && plan.type == type;
 				while (true) {
 					const filterList = filters[type];
@@ -10396,7 +10404,7 @@ const skills = {
 					if (needType && planFilterIndex < 0) {
 						return null;
 					}
-					const filterIndex = await get.info("jlsg_lunce").lunceChooseControl(
+					const filterIndex = await lunceChooseControl(
 						player,
 						`论策：选择计策条件<br><span style=font-size:16px>${typeName}：当你...</span>`,
 						filterList.map(filter => filter.filterStr),
@@ -10412,7 +10420,7 @@ const skills = {
 						if (needType && planContentIndex < 0) {
 							return null;
 						}
-						const contentIndex = await get.info("jlsg_lunce").lunceChooseControl(
+						const contentIndex = await lunceChooseControl(
 							player,
 							`论策：选择计策效果<br><span style=font-size:16px>${typeName}：当你${filter.filterStr}...</span>`,
 							contentList.map(content => content.contentStr),
