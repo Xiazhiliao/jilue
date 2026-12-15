@@ -10031,252 +10031,126 @@ const skills = {
 	jlsg_lunce: {
 		audio: "ext:极略/audio/skill:3",
 		logAudio(event, player, triggername, _, costResult) {
-			let type = costResult.cost_data.type;
-			let typeTranslation = { top: "上策", mid: "中策", bottom: "下策" }[type],
-				list = ["下策", "中策", "上策"];
-			let index = list.indexOf(typeTranslation) + 1;
-			return [`ext:极略/audio/skill/jlsg_lunce${index}.mp3`];
+			// 按计策类型播放语音：下策1、中策2、上策3
+			const index = get.info("jlsg_lunce").LUNCE_AUDIO_TYPES.indexOf(costResult?.cost_data?.type);
+			return index < 0 ? "ext:极略/audio/skill:3" : [`ext:极略/audio/skill/jlsg_lunce${index + 1}.mp3`];
 		},
 		trigger: {
 			global: "roundStart",
 		},
 		filter(event, player) {
-			let check = ["top", "mid", "bottom"];
-			game.countPlayer(current => {
-				let skills = current.getSkills(null, false, false);
-				check.forEach((v, i) => {
-					if (skills.includes(`jlsg_lunce_${player.playerid}_${v}`)) {
-						check[i] = null;
-					}
-				});
-			});
-			check = check.filter(i => i);
-			return check.length;
+			return get.info("jlsg_lunce").lunceAvailableTypes(player).length > 0;
 		},
 		async cost(event, trigger, player) {
+			const types = get.info("jlsg_lunce").lunceAvailableTypes(player);
+			if (!types.length) {
+				return;
+			}
+			// 本次论策的候选条件与候选效果（只抽取一次，供目标选择与后续选择共用）
+			const candidates = get.info("jlsg_lunce").lunceDrawCandidates(types);
+			// 每个候选目标的最优计策方案，缓存起来避免 chooseTarget 重复评估同一目标
+			const planCache = new Map();
+			const evaluate = target => {
+				if (!planCache.has(target)) {
+					planCache.set(
+						target,
+						get.info("jlsg_lunce").lunceGuardAI(() => get.info("jlsg_lunce").lunceBestPlan(player, target, types, candidates))
+					);
+				}
+				return planCache.get(target);
+			};
 			const chooseTarget = await player
 				.chooseTarget(`###论策：请选择一名角色令其获得计策`)
 				.set("ai", target => {
-					const player = _status.event.player;
-					if (game.phaseNumber <= 1) {
-						return target == player || target == _status.currentPhase;
-					}
-					let num = target.hp * target.countCards("hs") + 0.1;
-					if (target.hasJudge("lebu") || target.hasJudge("bingliang")) {
-						num = num * 0.3;
-					}
-					const att = 10 - Math.abs(get.attitude(player, target));
-					if ((target.isMinHp() && target.hp < 3) || (target.isMaxHandcard() && target.countCards("hs", c => target.hasValueTarget(c)) > 3)) {
-						num = num * 3;
-					}
-					return num / att;
+					// AI：为所有候选目标分别计算“最优计策”的期望收益，取期望收益最高者
+					const plan = evaluate(target);
+					return plan && Number.isFinite(plan.ev) ? plan.ev : -1;
 				})
 				.forResult();
-			if (!chooseTarget?.bool || !chooseTarget.targets?.length) {
+			const [target] = chooseTarget?.bool ? chooseTarget.targets || [] : [];
+			if (!target) {
 				return;
 			}
-			const [target] = chooseTarget.targets,
-				{ lunceFilters, lunceContents } = get.copy(get.info(event.skill)),
-				easyList = [],
-				effectList = [];
-			let choices = ["top", "mid", "bottom"],
-				choicesInfo = ["上策", "中策", "下策"];
-			game.countPlayer(current => {
-				let skills = current.getSkills(null, false, false);
-				for (let i in choices) {
-					if (choices[i] == false) {
-						continue;
-					} else if (skills.includes(`jlsg_lunce_${player.playerid}_${choices[i]}`)) {
-						choices[i] = false;
-						choicesInfo[i] = false;
-					}
-				}
-			});
-			//选项固定
-			game.broadcastAll(() => (_status.jlsg_lunce_gAI = true));
-			for (let type of choices) {
-				if (type == false) {
-					delete lunceFilters[type];
-					delete lunceContents[type];
-					continue;
-				}
-				let list = lunceFilters[type].slice(),
-					list2 = [];
-				while (list.length) {
-					list2.push(list.splice(0, 2).randomGet());
-				}
-				lunceFilters[type] = list2;
-				for (let info of list2) {
-					const { filterStr, easy } = info;
-					easyList.push([type, filterStr, easy(target)]);
-				}
-				list = lunceContents[type].slice();
-				list2 = list.randomGets(3);
-				lunceContents[type] = list2;
-				for (let info of list2) {
-					const { contentStr, effect } = info;
-					effectList.push([type, contentStr, effect(target, player)]);
-				}
-			}
-			game.broadcastAll(() => delete _status.jlsg_lunce_gAI);
-			choices = choices.filter(i => i);
-			choicesInfo = choicesInfo.filter(i => i);
-			easyList.sort((a, b) => a[2] - b[2]);
-			if (get.attitude(player, target) > 0) {
-				effectList.sort((a, b) => b[2] - a[2]);
-			} else {
-				effectList.sort((a, b) => a[2] - b[2]);
-			}
-			let list,
-				choiceList,
-				str,
-				result,
-				lastResult = {};
-			chooseType: while (true) {
-				list = choices.map((v, i) => `选项${get.cnNumber(i + 1, true)}`);
-				choiceList = choicesInfo;
-				result = await player
-					.chooseControl(list, "cancel2")
-					.set("prompt", "论策：选择计策类型")
-					.set("choiceList", choiceList)
-					.set("ai", () => get.event().choice)
-					.set(
-						"choice",
-						(function () {
-							const type = easyList[0][0];
-							let index = choices.indexOf(type);
-							return index == -1 ? "cancel2" : index;
-						})()
-					)
-					.forResult();
-				if (!result?.control || result.control == "cancel2") {
-					break chooseType;
-				}
-				lastResult.type = [choiceList[result.index], choices[result.index]];
-				chooseFilter: while (true) {
-					list = lunceFilters[lastResult.type[1]].map((v, i) => `选项${get.cnNumber(i + 1, true)}`);
-					choiceList = lunceFilters[lastResult.type[1]].map(v => v.filterStr);
-					str = `${lastResult.type[0]}：当你...`;
-					result = await player
-						.chooseControl(list, "cancel2")
-						.set("prompt", `论策：选择计策条件<br><span style=font-size:16px>${str}</span>`)
-						.set("choiceList", choiceList)
-						.set("ai", () => get.event().choice)
-						.set(
-							"choice",
-							(function () {
-								const filterStr = easyList[0][1];
-								let index = choiceList.indexOf(filterStr);
-								return index == -1 ? "cancel2" : index;
-							})()
-						)
-						.forResult();
-					if (!result?.control || result.control == "cancel2") {
-						break chooseFilter;
-					}
-					lastResult.filter = [choiceList[result.index], result.index];
-					chooseContent: while (true) {
-						list = lunceContents[lastResult.type[1]].map((v, i) => `选项${get.cnNumber(i + 1, true)}`);
-						choiceList = lunceContents[lastResult.type[1]].map(v => v.contentStr);
-						str = `${lastResult.type[0]}：当你${lastResult.filter[0]}...`;
-						result = await player
-							.chooseControl(list, "cancel2")
-							.set("prompt", `论策：选择计策效果<br><span style=font-size:16px>${str}</span>`)
-							.set("choiceList", choiceList)
-							.set("ai", () => get.event().choice)
-							.set(
-								"choice",
-								(function () {
-									const contentStr = effectList.filter(info => info[0] == lastResult.type[1])[0][1];
-									let index = choiceList.indexOf(contentStr);
-									return index == -1 ? "cancel2" : index;
-								})()
-							)
-							.forResult();
-						if (!result?.control || result.control == "cancel2") {
-							break chooseContent;
-						}
-						lastResult.content = [choiceList[result.index], result.index];
-						break chooseType;
-					}
-				}
-			}
-			if (Object.entries(lastResult).length != 3) {
+			const plan = evaluate(target);
+			if (!plan) {
 				return;
 			}
-			lastResult.type = lastResult.type[1];
-			lastResult.filter = lunceFilters[lastResult.type][lastResult.filter[1]];
-			lastResult.content = lunceContents[lastResult.type][lastResult.content[1]];
+			const selection = await get.info("jlsg_lunce").lunceChoose(player, types, candidates.filters, candidates.contents, plan);
+			if (!selection) {
+				return;
+			}
 			event.result = {
 				bool: true,
 				targets: [target],
-				cost_data: lastResult,
+				cost_data: selection,
 			};
 		},
 		async content(event, trigger, player) {
-			const {
-				type,
-				filter: { filterStr, trigger: triggerx, filter, extraFilter, tag = {} },
-				content: { contentStr, content, effect },
-			} = event.cost_data;
-			const typeTranslation = { top: "上策", mid: "中策", bottom: "下策" }[type];
+			const target = event.targets?.[0];
+			const costData = event.cost_data;
+			if (!target || !costData) {
+				return;
+			}
+			const { type, filter: filterInfo, content: contentInfo } = costData;
+			const typeName = get.info("jlsg_lunce").LUNCE_TYPE_NAME[type];
+			if (!typeName) {
+				return;
+			}
+			const skillName = get.info("jlsg_lunce").lunceSkillName(player, type);
 			const skill = {
+				// 展示与 AI 估算所需的静态数据，随动态技能一起序列化到其它客户端
 				jlsg_lunce_extraInfo: {
 					source: player,
-					filterStr,
-					contentStr,
+					filterStr: filterInfo.filterStr,
+					contentStr: contentInfo.contentStr,
 					type,
-					tag,
-					effect,
+					typeName,
+					tag: filterInfo.tag || {},
+					effect: contentInfo.effect,
 				},
-
 				charlotte: true,
 				onremove: true,
 				mark: true,
-				marktext: typeTranslation,
+				marktext: typeName,
 				intro: {
-					name: `${typeTranslation}:${get.translation(player)}(${get.seatTranslation(player)})`,
-					markcount(storage, player, skill) {
-						let num = Array.isArray(storage) ? storage.length : storage;
+					name: `${typeName}:${get.translation(player)}(${get.seatTranslation(player)})`,
+					markcount(storage) {
+						const num = Array.isArray(storage) ? storage.length : storage;
 						return num || 0;
 					},
 					mark(dialog, storage, player, evt, skill) {
 						const { filterStr, contentStr, tag } = get.info(skill).jlsg_lunce_extraInfo;
 						dialog.addText(`你${filterStr}后，${contentStr}`);
-						const { count } = tag;
-						if (count) {
-							let num = Array.isArray(storage) ? get.translation(storage) : storage;
-							dialog.addText(`计数：${num || 0}/${count}`, false);
+						if (tag.count) {
+							const num = Array.isArray(storage) ? get.translation(storage) : storage;
+							dialog.addText(`计数：${num || 0}/${tag.count}`, false);
 						}
 					},
 				},
-				trigger: triggerx,
-				filter,
+				trigger: filterInfo.trigger,
+				filter: filterInfo.filter,
 				forced: true,
 				popup: false,
-				extraFilter,
-				contentx: content,
+				extraFilter: filterInfo.extraFilter,
+				contentx: contentInfo.content,
 				async content(event, trigger, player) {
-					const {
-						jlsg_lunce_extraInfo: { type, source },
-						extraFilter,
-						contentx,
-					} = get.info(event.name);
-					if (extraFilter) {
-						let bool = extraFilter(event, trigger, player);
-						if (!bool) {
-							return;
-						}
+					const info = get.info(event.name);
+					const extra = info?.jlsg_lunce_extraInfo;
+					if (!extra) {
+						return;
 					}
+					// 条件未达成（例如计数尚未集满）时保留计策技能，等待下一次触发
+					if (info.extraFilter && !info.extraFilter(event, trigger, player)) {
+						return;
+					}
+					const { source, typeName } = extra;
 					player.removeSkill(event.name);
 					player.unmarkAuto("jlsg_lunce", [event.name]);
-					let typeTranslation = { top: "上策", mid: "中策", bottom: "下策" }[type];
-					game.log(player, "完成了", source == player ? "自己" : source, "给予的", `#g计策(${typeTranslation})`);
-					await contentx(event, trigger, player);
+					game.log(player, "完成了", source == player ? "自己" : source, "给予的", `#g计策(${typeName})`);
+					await info.contentx(event, trigger, player);
 					await event.trigger("jlsg_lunce_achieve");
 				},
 			};
-			let skillName = `jlsg_lunce_${player.playerid}_${type}`;
 			game.broadcastAll(
 				function (skillName, skill, typeName) {
 					lib.skill[skillName] = skill;
@@ -10285,12 +10159,335 @@ const skills = {
 				},
 				skillName,
 				skill,
-				typeTranslation
+				typeName
 			);
-			game.log(player, "给予了", event.targets[0], `#g计策(${typeTranslation})`);
-			event.targets[0].markAuto(event.name, [skillName], true);
-			event.targets[0].addSkill(skillName);
-			event.targets[0].addSkill("jlsg_lunce_gAI");
+			game.log(player, "给予了", target, `#g计策(${typeName})`);
+			target.markAuto("jlsg_lunce", [skillName]);
+			target.addSkill(skillName);
+			target.addSkill("jlsg_lunce_gAI");
+		},
+		// 论策（jlsg_lunce）的常量与工具方法：与 content 同级，统一通过 get.info("jlsg_lunce").xxx 访问
+		/**
+		 * 机制：
+		 * 1. 轮次开始时，庞统选择一名角色与一种计策类型（上策/中策/下策），为该角色添加动态技能
+		 *    `jlsg_lunce_<给予者playerid>_<类型>`。动态技能由「条件」与「效果」两部分组合而成，
+		 *    两者都是锁定触发，条件达成后才会结算效果。
+		 * 2. 同一类型同时只会存在一份计策（动态技能存在即代表该类型尚未完成），因此至多同时存在三份。
+		 * 3. 持有者完成计策后移除动态技能并结算效果，然后触发全局时机 `jlsg_lunce_achieve`。
+		 * 4. 庞统通过子技能 `achieved` 监听该时机：加1点体力上限，并按类型修改【栖凤】的结算数值。
+		 *
+		 * 约束：`content` 中拼装的动态技能会被 `game.broadcastAll` 序列化后发送到其它客户端，
+		 * 其中作为数据传递的函数（`filter`、`extraFilter`、`content`、`effect`）只能使用参数与引擎全局变量，
+		 * 既不能引用模块作用域，也不能引用本技能对象上的属性与方法（序列化后无法解析），
+		 * 因此这些函数之间存在必要的重复实现。仅在本地使用的 `easy` 估值与下列工具方法不受此限制。
+		 *
+		 * AI 联动：
+		 * - 技能持有者（庞统）：`lunceBestPlan` 以「完成概率 × (计策效果对庞统的收益 + 完成奖励)」估值，
+		 *   在候选目标与 (类型, 条件, 效果) 组合中选取期望收益最高者；
+		 * - 计策持有者：`jlsg_lunce_gAI` 通过 `lunceAICardEffect` 按 `tag.need` 判定牌对触发条件的推进，
+		 *   以「效果价值 × 进度系数」提升对应牌的收益；计策完成后的【策(效果)】再由 `jlsg_lunce_effect` 的 AI 钩子
+		 *   影响后续的留牌与出牌取舍。
+		 */
+		LUNCE_TYPES: ["top", "mid", "bottom"],
+		LUNCE_TYPE_NAME: { top: "上策", mid: "中策", bottom: "下策" },
+		// 计策类型 -> 【栖凤】storage 下标（[回复体力, 摸牌数, 火焰伤害]）
+		LUNCE_QIFENG_INDEX: { mid: 0, bottom: 1, top: 2 },
+		// 语音编号：下策1、中策2、上策3
+		LUNCE_AUDIO_TYPES: ["bottom", "mid", "top"],
+		LUNCE_SKILL_PREFIX: "jlsg_lunce_",
+		// 计策完成给庞统的固定收益估值（1点体力上限），以及拥有〖栖凤〗时按类型强化的收益估值
+		LUNCE_COMPLETE_VALUE: 1,
+		LUNCE_QIFENG_VALUE: { top: 1.2, mid: 0.8, bottom: 0.8 },
+		/** 生成 `source` 给予的 `type` 类计策的技能名 */
+		lunceSkillName(source, type) {
+			return `${get.info("jlsg_lunce").LUNCE_SKILL_PREFIX}${source.playerid}_${type}`;
+		},
+		/**
+		 * 解析计策技能名
+		 * @returns {{ playerid: string, type: string } | null} 不是计策技能时返回 null
+		 */
+		lunceParseSkillName(name) {
+			const prefix = get.info("jlsg_lunce").LUNCE_SKILL_PREFIX;
+			if (typeof name != "string" || !name.startsWith(prefix)) {
+				return null;
+			}
+			const [playerid, type] = name.slice(prefix.length).split("_");
+			if (!playerid || !get.info("jlsg_lunce").LUNCE_TYPE_NAME[type]) {
+				return null;
+			}
+			return { playerid, type };
+		},
+		/**
+		 * 判断该计策是否由 `source` 给予。
+		 * 不能直接用 `name.includes(playerid)`：playerid 为 1 与 11 时会互相误判。
+		 */
+		lunceSkillFrom(name, source) {
+			const parsed = get.info("jlsg_lunce").lunceParseSkillName(name);
+			return !!parsed && parsed.playerid === String(source.playerid);
+		},
+		/** 尚未发放的计策类型（任一存活角色持有该类型计策时视为已发放） */
+		lunceAvailableTypes(source) {
+			return get.info("jlsg_lunce").LUNCE_TYPES.filter(type => {
+				const skillName = get.info("jlsg_lunce").lunceSkillName(source, type);
+				return !game.hasPlayer(current => current.getSkills(null, false, false).includes(skillName));
+			});
+		},
+		/** 相邻两项为一组，每组随机保留一项（保持原有抽取规则） */
+		lunceDrawByPair(list) {
+			const result = [];
+			for (let index = 0; index < list.length; index += 2) {
+				result.push(list.slice(index, index + 2).randomGet());
+			}
+			return result;
+		},
+		/**
+		 * 抽取本次论策的候选条件与候选效果：
+		 * 每种可用类型的条件两两分组随机保留一项；效果从该类型候选中随机取三项。
+		 */
+		lunceDrawCandidates(types) {
+			const filters = {},
+				contents = {};
+			for (const type of types) {
+				filters[type] = get.info("jlsg_lunce").lunceDrawByPair(get.info("jlsg_lunce").lunceFilters[type]);
+				contents[type] = get.info("jlsg_lunce").lunceContents[type].randomGets(3);
+			}
+			return { filters, contents };
+		},
+		/**
+		 * 庞统获得一次计策完成时的固定收益估值
+		 * - 任意角色完成计策：庞统加 1 点体力上限
+		 * - 拥有〖栖凤〗时还会按计策类型强化其结算数值（上策：火焰伤害+1；中策：回复体力+1；下策：摸牌数+1）
+		 */
+		lunceCompleteReward(player, type) {
+			let reward = get.info("jlsg_lunce").LUNCE_COMPLETE_VALUE;
+			if (player.hasSkill("jlsg_qifeng")) {
+				reward += get.info("jlsg_lunce").LUNCE_QIFENG_VALUE[type] || 0;
+			}
+			return reward;
+		},
+		/**
+		 * 把条件自身的难度估值 `easy` 折算为完成概率权重（0~1）
+		 * `easy` 越小越容易：0 → 1、1 → 0.67、2 → 0.5、4 → 0.33、10 → 0.17，非有限值按 12 处理；
+		 * 目标被【乐不思蜀】/【兵粮寸断】压制时出牌或摸牌机会减少，完成概率减半。
+		 */
+		lunceCompleteRate(easy, target) {
+			const difficulty = Number.isFinite(easy) ? Math.max(0, easy) : 12;
+			let rate = 1 / (1 + difficulty * 0.5);
+			if (target.hasJudge("lebu") || target.hasJudge("bingliang")) {
+				rate *= 0.5;
+			}
+			return rate;
+		},
+		/**
+		 * 为指定目标计算最优计策方案（类型/条件/效果及其期望收益）。
+		 *
+		 * 估值模型：期望收益 = 完成概率 × (计策效果对庞统的收益 + 庞统获得计策完成的奖励)
+		 * - 完成概率来自条件自身的 `easy(target)` 难度（已综合目标的手牌、体力与牌价值等资源状态）；
+		 * - 计策效果收益来自各效果的 `effect(target, player)`（以庞统视角的正负值）；
+		 * - 同一类型下效果不影响触发难度，因此只保留该类型中对庞统收益最高的效果；
+		 * - 对全部 (类型, 条件) 组合取期望收益最高者。
+		 * @returns {{ type: string, filter: object, content: object, ease: number, rate: number, effect: number, reward: number, ev: number } | null}
+		 */
+		lunceBestPlan(player, target, types, candidates) {
+			let best = null;
+			for (const type of types) {
+				const contentList = candidates.contents[type] || [];
+				let content = null,
+					effectValue = -Infinity;
+				for (const entry of contentList) {
+					const value = entry.effect(target, player) || 0;
+					if (!content || value > effectValue) {
+						content = entry;
+						effectValue = value;
+					}
+				}
+				if (!content) {
+					continue;
+				}
+				const reward = get.info("jlsg_lunce").lunceCompleteReward(player, type);
+				for (const filter of candidates.filters[type] || []) {
+					const ease = filter.easy(target);
+					const rate = get.info("jlsg_lunce").lunceCompleteRate(ease, target);
+					const ev = rate * (effectValue + reward);
+					if (!best || ev > best.ev) {
+						best = { type, filter, content, ease, rate, effect: effectValue, reward, ev };
+					}
+				}
+			}
+			return best;
+		},
+		/**
+		 * 计策 AI 估值会在 `get.effect` / `hasValueTarget` 内部递归回到〖论策〗的 AI 结算，
+		 * 计算期间用标志位短路，避免重复计算与无限递归；使用 try/finally 保证异常时也能恢复。
+		 */
+		lunceGuardAI(func) {
+			const previous = _status.jlsg_lunce_gAI;
+			_status.jlsg_lunce_gAI = true;
+			try {
+				return func();
+			} finally {
+				if (previous) {
+					_status.jlsg_lunce_gAI = previous;
+				} else {
+					delete _status.jlsg_lunce_gAI;
+				}
+			}
+		},
+		/** `easy` 的分母：手牌（或手牌与装备）中「有收益目标」的牌数 */
+		lunceValueCardNum(player, position = "h") {
+			return player.countCards(position, card => player.hasValueTarget(card));
+		},
+		/**
+		 * 是否存在一张同时满足 `condition` 与「有收益目标」的牌堆牌
+		 * @param {(card: any, name: string) => boolean} condition
+		 */
+		lunceHasValueCard(player, condition) {
+			for (const name of lib.inpile) {
+				const card = get.autoViewAs({ name }, "unsure");
+				if (condition(card, name) && player.hasValueTarget(card)) {
+					return true;
+				}
+			}
+			return false;
+		},
+		/**
+		 * 论策的通用选项选择
+		 * @param { string } prompt
+		 * @param { string[] } choiceList 展示文本
+		 * @param { number } aiIndex AI 期望选择的下标，负数表示取消
+		 * @returns {Promise<number | null>} 选中的下标；取消时返回 null
+		 */
+		async lunceChooseControl(player, prompt, choiceList, aiIndex) {
+			const controls = choiceList.map((_, index) => `选项${get.cnNumber(index + 1, true)}`);
+			const result = await player
+				.chooseControl(controls, "cancel2")
+				.set("prompt", prompt)
+				.set("choiceList", choiceList)
+				.set("ai", () => get.event().choice)
+				.set("choice", aiIndex < 0 ? "cancel2" : aiIndex)
+				.forResult();
+			const index = controls.indexOf(result?.control);
+			return index < 0 ? null : index;
+		},
+		/**
+		 * 依次选择计策类型、条件与效果。
+		 * 在条件处取消回到类型选择，在效果处取消回到条件选择，全部完成才返回结果。
+		 * AI 直接按 `plan`（`lunceBestPlan` 给出的最优方案）选择对应选项。
+		 * @returns {Promise<{ type: string, filter: object, content: object } | null>} 取消时返回 null
+		 */
+		async lunceChoose(player, types, filters, contents, plan) {
+			const planType = plan?.type;
+			while (true) {
+				const typeIndex = await get.info("jlsg_lunce").lunceChooseControl(
+					player,
+					"论策：选择计策类型",
+					types.map(type => get.info("jlsg_lunce").LUNCE_TYPE_NAME[type]),
+					planType ? types.indexOf(planType) : -1
+				);
+				if (typeIndex == null) {
+					return null;
+				}
+				const type = types[typeIndex];
+				const typeName = get.info("jlsg_lunce").LUNCE_TYPE_NAME[type];
+				const needType = plan && plan.type == type;
+				while (true) {
+					const filterList = filters[type];
+					const planFilterIndex = needType ? filterList.indexOf(plan.filter) : -1;
+					if (needType && planFilterIndex < 0) {
+						return null;
+					}
+					const filterIndex = await get.info("jlsg_lunce").lunceChooseControl(
+						player,
+						`论策：选择计策条件<br><span style=font-size:16px>${typeName}：当你...</span>`,
+						filterList.map(filter => filter.filterStr),
+						planFilterIndex
+					);
+					if (filterIndex == null) {
+						break;
+					}
+					const filter = filterList[filterIndex];
+					while (true) {
+						const contentList = contents[type];
+						const planContentIndex = needType ? contentList.indexOf(plan.content) : -1;
+						if (needType && planContentIndex < 0) {
+							return null;
+						}
+						const contentIndex = await get.info("jlsg_lunce").lunceChooseControl(
+							player,
+							`论策：选择计策效果<br><span style=font-size:16px>${typeName}：当你${filter.filterStr}...</span>`,
+							contentList.map(content => content.contentStr),
+							planContentIndex
+						);
+						if (contentIndex == null) {
+							break;
+						}
+						return { type, filter, content: contentList[contentIndex] };
+					}
+				}
+			}
+		},
+		/**
+		 * 计策持有者的 AI 联动：估算一张牌对持有人所持各条计策「触发条件」的推进收益。
+		 *
+		 * 触发条件由 `tag.need` 描述：
+		 * - `{ suit: "all" }` / `{ type2: "all" }`：记录已使用过的花色/类型，只有尚未记录的属性牌才推进计策；
+		 * - `{ color/suit/name/type2: 具体值 }`：牌面属性完全匹配才推进；
+		 * - `{ tag: "xxx" }`：牌带有对应 tag 才推进（可与其他条件组合，如“锦囊牌 + 造成伤害”）。
+		 * 效果反馈：推进收益 = 该计策效果对持有者的价值 × 进度系数，
+		 * 进度系数 = 本张牌结算后的进度 / 所需次数（没有计数的条件视为一次性触发，取固定系数 0.2），
+		 * 因此效果越有价值、越接近完成，持有者越倾向于使用能推进计策的牌。
+		 * @param { "player" | "target" } role `player` 统计以自己为使用者的条件，`target` 统计以自己为目标的条件
+		 */
+		lunceAICardEffect(card, owner, role) {
+			if (_status.jlsg_lunce_gAI) {
+				return;
+			}
+			return get.info("jlsg_lunce").lunceGuardAI(() => {
+				let num = 0;
+				for (const skill of owner.getStorage("jlsg_lunce")) {
+					const extra = get.info(skill)?.jlsg_lunce_extraInfo;
+					if (!extra) {
+						continue;
+					}
+					const { tag = {}, effect } = extra;
+					const { need = {}, count = 0 } = tag;
+					const match = role == "player" ? tag.target : tag.self;
+					if (!match || typeof effect != "function") {
+						continue;
+					}
+					let record = 0,
+						matched = true;
+					for (const key in need) {
+						const required = need[key];
+						record = owner.getStorage(skill, required == "all" ? [] : 0);
+						if (key == "tag") {
+							if (!get.tag(card, required)) {
+								matched = false;
+								break;
+							}
+						} else if (required == "all") {
+							const value = get[key](card);
+							if (value === undefined || !Array.isArray(record) || record.includes(value)) {
+								matched = false;
+								break;
+							}
+						} else if (get[key](card) != required) {
+							matched = false;
+							break;
+						}
+					}
+					if (!matched) {
+						continue;
+					}
+					let factor = 0.2;
+					if (count > 0) {
+						const progress = Array.isArray(record) ? record.length : Number(record) || 0;
+						factor = Math.min(1, (progress + 1) / count);
+					}
+					num += (effect(owner, owner) || 0) * factor;
+				}
+				return [1, num];
+			});
 		},
 		//条件
 		lunceFilters: {
@@ -10304,23 +10501,17 @@ const skills = {
 						return lib.suit.includes(get.suit(event.card, player));
 					},
 					extraFilter(event, trigger, player) {
-						let suit = get.suit(trigger.card, player);
-						if (suit != "none") {
-							player.markAuto(event.name, [suit]);
-						}
+						// `filter` 已保证花色有效，此处只需记录并判断是否集满四种花色
+						player.markAuto(event.name, [get.suit(trigger.card, player)]);
 						return player.getStorage(event.name, []).length >= 4;
 					},
 					easy(player) {
-						let suit = lib.suit,
-							list = [];
-						for (let i of suit) {
-							let card = get.autoViewAs({ name: "sha", suit: i }, "unsure");
-							list.add(get.suit(card, player));
+						const suits = new Set();
+						for (const suit of lib.suit) {
+							suits.add(get.suit(get.autoViewAs({ name: "sha", suit }, "unsure"), player));
 						}
-						if (list.length >= 4) {
-							return 8 / player.countCards("h") - (player.countCards("h") > 4 ? 2 : 0);
-						}
-						return 10 / player.countCards("h") - (player.countCards("h") > 4 ? 2 : 0);
+						const num = player.countCards("h");
+						return (suits.size >= 4 ? 8 : 10) / num - (num > 4 ? 2 : 0);
 					},
 					tag: {
 						target: true,
@@ -10339,18 +10530,15 @@ const skills = {
 						return get.type2(event.card, player);
 					},
 					extraFilter(event, trigger, player) {
-						let type = get.type2(trigger.card, player);
+						const type = get.type2(trigger.card, player);
 						if (type) {
 							player.markAuto(event.name, [type]);
 						}
 						return player.getStorage(event.name, []).length >= 3;
 					},
 					easy(player) {
-						let types = lib.inpile
-							.slice()
-							.map(i => get.type2(i, player))
-							.unique();
-						if (types.length == 3) {
+						const types = new Set(lib.inpile.map(name => get.type2(name, player)));
+						if (types.size == 3) {
 							return 8 / player.countCards("hs") - (player.countCards("h") > 4 ? 2 : 0);
 						}
 						return 10 / player.countCards("h") + (player.countCards("h") > 4 ? 2 : 0);
@@ -10369,13 +10557,12 @@ const skills = {
 						player: "changeSkillsAfter",
 					},
 					filter(event, player) {
-						return event.addSkill?.length;
+						return (event.addSkill?.length || 0) > 0;
 					},
 					easy(player) {
-						let skills = player.getSkills();
-						for (let skill of skills) {
-							let info = get.info(skill);
-							if (info) {
+						for (const skill of player.getSkills()) {
+							const info = get.info(skill);
+							if (!info) {
 								continue;
 							}
 							if (info.gainSkill) {
@@ -10394,13 +10581,12 @@ const skills = {
 						player: "changeSkillsAfter",
 					},
 					filter(event, player) {
-						return event.removeSkill?.length;
+						return (event.removeSkill?.length || 0) > 0;
 					},
 					easy(player) {
-						let skills = player.getSkills();
-						for (let skill of skills) {
-							let info = get.info(skill);
-							if (info) {
+						for (const skill of player.getSkills()) {
+							const info = get.info(skill);
+							if (!info) {
 								continue;
 							}
 							if (info.removeSkill) {
@@ -10419,17 +10605,15 @@ const skills = {
 						source: "dying",
 					},
 					easy(player) {
-						let targets = game
-							.filterPlayer(cur => cur != player)
+						const targets = game
+							.filterPlayer(current => current != player)
 							.sortBySeat(player)
-							.filter(cur => cur.isMinHp());
-						if (targets.length) {
-							for (let target of targets) {
-								for (let name of lib.inpile) {
-									let card = get.autoViewAs({ name: name }, "unsure");
-									if (get.tag(card, "damage") && player.canUse(card, target) && get.effect(target, card, player, player) > 0) {
-										return target.hp * (target.countCards("h") + 0.5);
-									}
+							.filter(current => current.isMinHp());
+						for (const target of targets) {
+							for (const name of lib.inpile) {
+								const card = get.autoViewAs({ name }, "unsure");
+								if (get.tag(card, "damage") && player.canUse(card, target) && get.effect(target, card, player, player) > 0) {
+									return target.hp * (target.countCards("h") + 0.5);
 								}
 							}
 						}
@@ -10465,17 +10649,15 @@ const skills = {
 						player: "useCardAfter",
 					},
 					filter(event, player) {
-						let suit = get.suit(event.card, player);
-						return suit == "spade";
+						return get.suit(event.card, player) == "spade";
 					},
 					extraFilter(event, trigger, player) {
-						let storage = player.getStorage(event.name, 0);
-						storage++;
+						const storage = player.getStorage(event.name, 0) + 1;
 						player.setStorage(event.name, storage, true);
 						return storage >= 2;
 					},
 					easy(player) {
-						let num = player.countCards("hs", c => player.hasValueTarget(c));
+						const num = get.info("jlsg_lunce").lunceValueCardNum(player, "hs");
 						if (get.suit({ name: "sha", suit: "spade" }, player) != "spade") {
 							return 6 / num;
 						}
@@ -10495,17 +10677,15 @@ const skills = {
 						player: "useCardAfter",
 					},
 					filter(event, player) {
-						let suit = get.suit(event.card, player);
-						return suit == "heart";
+						return get.suit(event.card, player) == "heart";
 					},
 					extraFilter(event, trigger, player) {
-						let storage = player.getStorage(event.name, 0);
-						storage++;
+						const storage = player.getStorage(event.name, 0) + 1;
 						player.setStorage(event.name, storage, true);
 						return storage >= 2;
 					},
 					easy(player) {
-						let num = player.countCards("h", c => player.hasValueTarget(c));
+						const num = get.info("jlsg_lunce").lunceValueCardNum(player);
 						if (get.suit({ name: "sha", suit: "heart" }, player) != "heart") {
 							return 6 / num;
 						}
@@ -10528,17 +10708,13 @@ const skills = {
 						return event.card?.name == "sha" && event.num > 0;
 					},
 					extraFilter(event, trigger, player) {
-						let storage = player.getStorage(event.name, 0);
-						storage += trigger.num;
+						const storage = player.getStorage(event.name, 0) + trigger.num;
 						player.setStorage(event.name, storage, true);
 						return storage >= 2;
 					},
 					easy(player) {
-						let num = player.countCards("h", c => player.hasValueTarget(c));
-						if (!player.hasValueTarget("sha")) {
-							return 4.8 / num;
-						}
-						return 3.8 / num;
+						const num = get.info("jlsg_lunce").lunceValueCardNum(player);
+						return (player.hasValueTarget("sha") ? 3.8 : 4.8) / num;
 					},
 					tag: {
 						target: true,
@@ -10557,23 +10733,14 @@ const skills = {
 						return event.card && get.type2(event.card, player) == "trick" && event.num > 0;
 					},
 					extraFilter(event, trigger, player) {
-						let storage = player.getStorage(event.name, 0);
-						storage += trigger.num;
+						const storage = player.getStorage(event.name, 0) + trigger.num;
 						player.setStorage(event.name, storage, true);
 						return storage >= 2;
 					},
 					easy(player) {
-						let num = player.countCards("h", c => player.hasValueTarget(c));
-						for (let name of lib.inpile) {
-							if (get.type2(name, player) != "trick") {
-								continue;
-							}
-							let card = get.autoViewAs({ name: name }, "unsure");
-							if (get.tag(card, "damage") && player.hasValueTarget(card)) {
-								return 3.8 / num;
-							}
-						}
-						return 4.8 / num;
+						const num = get.info("jlsg_lunce").lunceValueCardNum(player);
+						const usable = get.info("jlsg_lunce").lunceHasValueCard(player, (card, name) => get.type2(name, player) == "trick" && get.tag(card, "damage"));
+						return (usable ? 3.8 : 4.8) / num;
 					},
 					tag: {
 						target: true,
@@ -10593,20 +10760,13 @@ const skills = {
 						return game.hasNature(event);
 					},
 					extraFilter(event, trigger, player) {
-						let storage = player.getStorage(event.name, 0);
-						storage += trigger.num;
+						const storage = player.getStorage(event.name, 0) + trigger.num;
 						player.setStorage(event.name, storage, true);
 						return storage >= 2;
 					},
 					easy(player) {
-						let num = player.countCards("h", c => player.hasValueTarget(c));
-						for (let name of lib.inpile) {
-							let card = get.autoViewAs({ name: name }, "unsure");
-							if (get.tag(card, "natureDamage") && player.hasValueTarget(card)) {
-								return 3.5 / num;
-							}
-						}
-						return 4.5 / num;
+						const num = get.info("jlsg_lunce").lunceValueCardNum(player);
+						return (get.info("jlsg_lunce").lunceHasValueCard(player, card => get.tag(card, "natureDamage")) ? 3.5 : 4.5) / num;
 					},
 					tag: {
 						target: true,
@@ -10625,23 +10785,16 @@ const skills = {
 						return event.num > 0;
 					},
 					extraFilter(event, trigger, player) {
-						let storage = player.getStorage(event.name, 0);
-						storage += trigger.num;
+						const storage = player.getStorage(event.name, 0) + trigger.num;
 						player.setStorage(event.name, storage, true);
 						return storage >= 2;
 					},
 					easy(player) {
-						let num = player.countCards("h", c => player.hasValueTarget(c));
-						for (let name of lib.inpile) {
-							let card = get.autoViewAs({ name: name }, "unsure");
-							if (get.tag(card, "recover") && player.isDamaged()) {
-								return 3 / num;
-							}
-						}
-						return 4 / num;
+						const num = get.info("jlsg_lunce").lunceValueCardNum(player);
+						return (player.isDamaged() && get.info("jlsg_lunce").lunceHasValueCard(player, card => get.tag(card, "recover")) ? 3 : 4) / num;
 					},
 					tag: {
-						slef: true,
+						self: true,
 						count: 2,
 						need: {
 							tag: "recover",
@@ -10659,14 +10812,8 @@ const skills = {
 						return get.color(event.card, player) == "black";
 					},
 					easy(player) {
-						let num = player.countCards("h", c => player.hasValueTarget(c));
-						for (let name of lib.inpile) {
-							let card = get.autoViewAs({ name: name }, "unsure");
-							if (get.color(card, player) == "black" && player.hasValueTarget(card)) {
-								return 2 / num;
-							}
-						}
-						return 3 / num;
+						const num = get.info("jlsg_lunce").lunceValueCardNum(player);
+						return (get.info("jlsg_lunce").lunceHasValueCard(player, card => get.color(card, player) == "black") ? 2 : 3) / num;
 					},
 					tag: {
 						target: true,
@@ -10685,14 +10832,8 @@ const skills = {
 						return get.color(event.card, player) == "red";
 					},
 					easy(player) {
-						let num = player.countCards("h", c => player.hasValueTarget(c));
-						for (let name of lib.inpile) {
-							let card = get.autoViewAs({ name: name }, "unsure");
-							if (get.color(card, player) == "red" && player.hasValueTarget(card)) {
-								return 2 / num;
-							}
-						}
-						return 3 / num;
+						const num = get.info("jlsg_lunce").lunceValueCardNum(player);
+						return (get.info("jlsg_lunce").lunceHasValueCard(player, card => get.color(card, player) == "red") ? 2 : 3) / num;
 					},
 					tag: {
 						target: true,
@@ -10711,12 +10852,8 @@ const skills = {
 						return event.card.name == "sha";
 					},
 					easy(player) {
-						let num = player.countCards("h", c => player.hasValueTarget(c));
-						let card = get.autoViewAs({ name: "sha" }, "unsure");
-						if (player.hasValueTarget(card)) {
-							return 2 / num;
-						}
-						return 3 / num;
+						const num = get.info("jlsg_lunce").lunceValueCardNum(player);
+						return (player.hasValueTarget(get.autoViewAs({ name: "sha" }, "unsure")) ? 2 : 3) / num;
 					},
 					tag: {
 						target: true,
@@ -10735,17 +10872,8 @@ const skills = {
 						return get.type2(event.card, player) == "trick";
 					},
 					easy(player) {
-						let num = player.countCards("h", c => player.hasValueTarget(c));
-						for (let name of lib.inpile) {
-							if (get.type2(name, player) != "trick") {
-								continue;
-							}
-							let card = get.autoViewAs({ name: name }, "unsure");
-							if (player.hasValueTarget(card)) {
-								return 2 / num;
-							}
-						}
-						return 3 / num;
+						const num = get.info("jlsg_lunce").lunceValueCardNum(player);
+						return (get.info("jlsg_lunce").lunceHasValueCard(player, (card, name) => get.type2(name, player) == "trick") ? 2 : 3) / num;
 					},
 					tag: {
 						target: true,
@@ -10764,14 +10892,8 @@ const skills = {
 						return event.num > 0;
 					},
 					easy(player) {
-						let num = player.countCards("h", c => player.hasValueTarget(c));
-						for (let name of lib.inpile) {
-							let card = get.autoViewAs({ name: name }, "unsure");
-							if (get.tag(card, "damage") && player.hasValueTarget(card)) {
-								return 2.5 / num;
-							}
-						}
-						return 3.5 / num;
+						const num = get.info("jlsg_lunce").lunceValueCardNum(player);
+						return (get.info("jlsg_lunce").lunceHasValueCard(player, card => get.tag(card, "damage")) ? 2.5 : 3.5) / num;
 					},
 					tag: {
 						target: true,
@@ -10790,17 +10912,11 @@ const skills = {
 						return event.num > 0;
 					},
 					easy(player) {
-						let num = player.countCards("h", c => player.hasValueTarget(c));
-						for (let name of lib.inpile) {
-							let card = get.autoViewAs({ name: name }, "unsure");
-							if (get.tag(card, "recover") && player.isDamaged()) {
-								return 2 / num;
-							}
-						}
-						return 3 / num;
+						const num = get.info("jlsg_lunce").lunceValueCardNum(player);
+						return (player.isDamaged() && get.info("jlsg_lunce").lunceHasValueCard(player, card => get.tag(card, "recover")) ? 2 : 3) / num;
 					},
 					tag: {
-						slef: true,
+						self: true,
 						count: 1,
 						need: {
 							tag: "recover",
@@ -10817,20 +10933,19 @@ const skills = {
 					async content(event, trigger, player) {
 						const group = player.group;
 						const allList = lib.jlsg.characterList.slice(0).randomSort();
-						for (let name of allList) {
-							if (name.indexOf("zuoci") != -1 || name.indexOf("xushao") != -1 || name.startsWith("jlsgsoul_sp_") || name.startsWith("jlsgsy_")) {
+						for (const name of allList) {
+							if (name.includes("zuoci") || name.includes("xushao") || name.startsWith("jlsgsoul_sp_") || name.startsWith("jlsgsy_")) {
 								continue;
 							}
 							if (get.character(name, 1) != group) {
 								continue;
 							}
-							const skills = get.character(name).skills.filter(s => !lib.jlsg.skillDisabled(s, player));
+							const skills = (get.character(name)?.skills || []).filter(skill => !lib.jlsg.skillDisabled(skill, player));
 							if (!skills.length) {
 								continue;
-							} else {
-								await player.addSkills(skills.randomGet());
-								break;
 							}
+							await player.addSkills(skills.randomGet());
+							break;
 						}
 					},
 					effect(player, viewer) {
@@ -10844,18 +10959,16 @@ const skills = {
 						await player.recover(1);
 					},
 					effect(player, viewer) {
-						return get.recoverEffect(player, player, viewer);
+						// 回复体力（已受伤才有收益）+ 1点体力上限的固定收益
+						return get.recoverEffect(player, player, viewer) + get.sgnAttitude(viewer, player);
 					},
 				},
 				{
 					contentStr: "随机失去一个技能",
 					async content(event, trigger, player) {
-						let skills = player.getSkills(null, false, false).filter(s => {
-							let info = get.info(s);
-							if (!info || info.unique || info.charlotte) {
-								return false;
-							}
-							return true;
+						const skills = player.getSkills(null, false, false).filter(skill => {
+							const info = get.info(skill);
+							return info && !info.unique && !info.charlotte;
 						});
 						if (skills.length) {
 							await player.removeSkills(skills.randomGet());
@@ -10870,8 +10983,9 @@ const skills = {
 				{
 					contentStr: "弃置所有牌",
 					async content(event, trigger, player) {
-						if (player.countCards("he")) {
-							await player.chooseToDiscard("he", player.countCards("he"), true);
+						const num = player.countCards("he");
+						if (num) {
+							await player.chooseToDiscard("he", num, true);
 						}
 					},
 					effect(player, viewer) {
@@ -10886,7 +11000,7 @@ const skills = {
 						if (!player.hasSkill("jlsg_lunce_effect")) {
 							player.addSkill("jlsg_lunce_effect");
 						}
-						let storage = player.getStorage("jlsg_lunce_effect", { draw: 0, sha: 0 });
+						const storage = player.getStorage("jlsg_lunce_effect", { draw: 0, sha: 0 });
 						storage.draw++;
 						player.setStorage("jlsg_lunce_effect", storage, true);
 					},
@@ -10900,7 +11014,7 @@ const skills = {
 						if (!player.hasSkill("jlsg_lunce_effect")) {
 							player.addSkill("jlsg_lunce_effect");
 						}
-						let storage = player.getStorage("jlsg_lunce_effect", { draw: 0, sha: 0 });
+						const storage = player.getStorage("jlsg_lunce_effect", { draw: 0, sha: 0 });
 						storage.sha++;
 						player.setStorage("jlsg_lunce_effect", storage, true);
 					},
@@ -10914,7 +11028,8 @@ const skills = {
 						await player.turnOver();
 					},
 					effect(player, viewer) {
-						return get.sgnAttitude(viewer, player) * Number(player.isTurnedOver());
+						// 已翻面时翻回为有利；未翻面时被翻面会跳过下一回合，对持有者不利
+						return get.sgnAttitude(viewer, player) * (player.isTurnedOver() ? 1 : -1);
 					},
 				},
 				{
@@ -10923,7 +11038,8 @@ const skills = {
 						await player.loseMaxHp(1);
 					},
 					effect(player, viewer) {
-						return get.sgnAttitude(viewer, player) * 3;
+						// 减体力上限对持有者不利：庞统视角下对友方为负收益、对敌方为正收益
+						return -get.sgnAttitude(viewer, player) * 3;
 					},
 				},
 			],
@@ -10954,7 +11070,7 @@ const skills = {
 						}
 					},
 					effect(player, viewer) {
-						let num = Math.min(2, player.countDiscardableCards(player, "he"));
+						const num = Math.min(2, player.countDiscardableCards(player, "he"));
 						return -num * get.sgnAttitude(viewer, player);
 					},
 				},
@@ -10977,26 +11093,24 @@ const skills = {
 					global: "jlsg_lunce_achieve",
 				},
 				filter(event, player) {
-					return event.name.includes(String(player.playerid));
+					return get.info("jlsg_lunce").lunceSkillFrom(event.name, player);
 				},
 				forced: true,
 				popup: false,
 				async content(event, trigger, player) {
 					await player.gainMaxHp(1);
-					if (player.hasSkill("jlsg_qifeng")) {
-						let storage = player.getStorage("jlsg_qifeng", [1, 0, 0]);
-						let info = trigger.name.split("_"),
-							map = { mid: 0, bottom: 1, top: 2 };
-						let type = info.at(-1);
-						let index = map[type];
-						if (index == -1) {
-							console.warn(`论策完成触发时机节点异常，trigger.name:${trigger.name}`);
-							return;
-						}
-						game.log(player, "修改了", "#g【栖凤】");
-						storage[index]++;
-						player.setStorage("jlsg_qifeng", storage, true);
+					if (!player.hasSkill("jlsg_qifeng")) {
+						return;
 					}
+					const parsed = get.info("jlsg_lunce").lunceParseSkillName(trigger.name);
+					if (!parsed) {
+						console.warn(`论策完成触发时机节点异常，trigger.name:${trigger.name}`);
+						return;
+					}
+					const storage = player.getStorage("jlsg_qifeng", [1, 0, 0]);
+					storage[get.info("jlsg_lunce").LUNCE_QIFENG_INDEX[parsed.type]]++;
+					player.setStorage("jlsg_qifeng", storage, true);
+					game.log(player, "修改了", "#g【栖凤】");
 				},
 			},
 			effect: {
@@ -11011,10 +11125,7 @@ const skills = {
 				intro: {
 					name: "策(效果)",
 					content(storage, player) {
-						const { draw, sha } = player.getStorage("jlsg_lunce_effect", {
-							draw: 0,
-							sha: 0,
-						});
+						const { draw, sha } = player.getStorage("jlsg_lunce_effect", { draw: 0, sha: 0 });
 						return `额定摸牌数+${draw}<br>使用杀次数上限+${sha}`;
 					},
 				},
@@ -11023,17 +11134,51 @@ const skills = {
 						if (get.name(card, player) != "sha") {
 							return;
 						}
-						return num + player.getStorage("jlsg_lunce_effect", { sha: 0 })?.sha;
+						return num + (player.getStorage("jlsg_lunce_effect", { sha: 0 })?.sha || 0);
+					},
+					// 计策完成后的效果反馈：持有者感知【策(效果)】的加成并据此调整后续用牌策略
+					// - 使用杀次数上限+X：提高【杀】的出牌优先级与留牌价值，抵消同名杀“边际价值递减”的默认估值
+					// - 摸牌数+X：每回合手牌补给更充足，略微提高伤害牌的出牌优先级，更积极地把手牌转化为进攻
+					aiOrder(player, card, num) {
+						if (num <= 0) {
+							return num;
+						}
+						const storage = player.getStorage("jlsg_lunce_effect", { draw: 0, sha: 0 });
+						const name = get.name(card, player);
+						if (name == "sha" && storage.sha > 0) {
+							return num + storage.sha * 0.8;
+						}
+						if (storage.draw > 0 && get.tag(card, "damage")) {
+							return num + storage.draw * 0.3;
+						}
+					},
+					aiValue(player, card, num) {
+						if (num <= 0) {
+							return num;
+						}
+						const sha = player.getStorage("jlsg_lunce_effect", { sha: 0 })?.sha || 0;
+						if (sha > 0 && get.name(card, player) == "sha") {
+							return num + sha * 1.5;
+						}
+					},
+					aiUseful(player, card, num) {
+						if (num <= 0) {
+							return num;
+						}
+						const sha = player.getStorage("jlsg_lunce_effect", { sha: 0 })?.sha || 0;
+						if (sha > 0 && get.name(card, player) == "sha") {
+							return num + sha * 1.5;
+						}
 					},
 				},
 				trigger: {
 					player: "phaseDrawBegin2",
 				},
 				filter(event, player) {
-					if (player.getStorage("jlsg_lunce_effect", { draw: 0 }).draw < 1) {
+					if (event.numFixed) {
 						return false;
 					}
-					return !event.numFixed;
+					return player.getStorage("jlsg_lunce_effect", { draw: 0 }).draw >= 1;
 				},
 				forced: true,
 				popup: false,
@@ -11047,82 +11192,10 @@ const skills = {
 				ai: {
 					effect: {
 						player(card, player, target) {
-							if (_status.jlsg_lunce_gAI) {
-								return;
-							}
-							_status.jlsg_lunce_gAI = true;
-							const skills = player.getStorage("jlsg_lunce");
-							let num = 0;
-							for (let skill of skills) {
-								const {
-									tag: { target: to = false, count = 0, need = {} },
-									effect,
-								} = get.info(skill).jlsg_lunce_extraInfo;
-								if (!to || !count) {
-									continue;
-								}
-								let record = 0;
-								for (let i in need) {
-									let needx = need[i];
-									record = player.getStorage(skill, needx == "all" ? [] : 0);
-									if (i == "tag") {
-										if (!get[i](card, needx)) {
-											break;
-										}
-									} else if (needx == "all") {
-										let recordx = record.slice();
-										recordx.add(get[i](card));
-										if (recordx.length == record.length) {
-											break;
-										}
-									} else if (get[i](card) != needx) {
-										break;
-									}
-								}
-								record = Array.isArray(record) ? record.length : record;
-								num += effect(player, player) * ((record + 1) / count);
-							}
-							delete _status.jlsg_lunce_gAI;
-							return [1, num];
+							return get.info("jlsg_lunce").lunceAICardEffect(card, player, "player");
 						},
 						target(card, player, target) {
-							if (_status.jlsg_lunce_gAI) {
-								return;
-							}
-							_status.jlsg_lunce_gAI = true;
-							let num = 0;
-							const skills = target.getStorage("jlsg_lunce");
-							for (let skill of skills) {
-								const {
-									tag: { self = false, count = 0, need = {} },
-									effect,
-								} = get.info(skill).jlsg_lunce_extraInfo;
-								if (!self || !count) {
-									break;
-								}
-								let record = 0;
-								for (let i in need) {
-									let needx = need[i];
-									record = target.getStorage(skill, needx == "all" ? [] : 0);
-									if (i == "tag") {
-										if (!get[i](card, needx)) {
-											break;
-										}
-									} else if (needx == "all") {
-										let recordx = record.slice();
-										recordx.add(get[i](card));
-										if (recordx.length == record.length) {
-											break;
-										}
-									} else if (get[i](card) != needx) {
-										break;
-									}
-								}
-								record = Array.isArray(record) ? record.length : record;
-								num += effect(target, target) * ((record + 1) / count);
-							}
-							delete _status.jlsg_lunce_gAI;
-							return [1, num];
+							return get.info("jlsg_lunce").lunceAICardEffect(card, target, "target");
 						},
 					},
 				},
