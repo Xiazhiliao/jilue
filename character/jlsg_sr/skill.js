@@ -2656,6 +2656,7 @@ const skills = {
 				} else {
 					timeout--;
 					await game.cardsDiscard(card);
+					game.log(card, "被弃置进弃牌堆");
 				}
 				await game.delayx(2);
 			}
