@@ -16424,7 +16424,7 @@ const skills = {
 		},
 		usable: 3,
 		trigger: {
-			global: ["gainBefore", "recoverBefore", "addMark", "damageBefore", "loseHpBefore", "loseMaxHpBefore", "loseBegin", "changeSkillsBefore", "linkBefore", "turnOverBefore", "disableSkillBefore"],
+			global: ["gainBefore", "gainMaxHpBefore", "recoverBefore", "addMark", "removeMark", "damageBefore", "loseHpBefore", "loseMaxHpBefore", "loseBegin", "changeSkillsBefore", "changeSkillsAfter", "linkBefore", "turnOverBefore", "disableSkillBefore"],
 		},
 		init(player) {
 			if (!_status.jlsg_dieyun_skill) {
@@ -16474,18 +16474,26 @@ const skills = {
 			},
 			{
 				str(player) {
-					_status.jlsg_dieyun_skillx = _status.jlsg_dieyun_skill
-						.filter(skill => {
-							return !player.hasSkill(skill, null, false, true);
-						})
-						.randomGet();
+					const list = _status.jlsg_dieyun_skill.filter(skill => {
+						return !player.hasSkill(skill, null, false, true);
+					});
+					if (!list.length) {
+						_status.jlsg_dieyun_skillx = null;
+						return "获得一个技能";
+					}
+					_status.jlsg_dieyun_skillx = list.randomGet();
 					return `获得一个技能:${get.poptip(_status.jlsg_dieyun_skillx)}`;
 				},
 				key: "addSkill",
 				async eff(event, trigger, player) {
-					await player.addSkills(_status.jlsg_dieyun_skillx);
+					if (_status.jlsg_dieyun_skillx) {
+						await player.addSkills(_status.jlsg_dieyun_skillx);
+					}
 				},
 				ai(player) {
+					if (!_status.jlsg_dieyun_skillx) {
+						return 0;
+					}
 					const info = get.info(_status.jlsg_dieyun_skillx);
 					if (info?.ai?.combo || info?.ai?.neg) {
 						return false;
@@ -16524,7 +16532,9 @@ const skills = {
 						await player.link();
 					}
 				},
-				ai: () => 1,
+				ai(player) {
+					return player.isLinked() ? 1 : 0;
+				},
 			},
 			{
 				str: "翻至正面",
@@ -16546,9 +16556,13 @@ const skills = {
 				key: "discard",
 				async eff(event, trigger, player) {
 					const card = player.getCards("he").randomGet();
-					await player.discard(card);
+					if (card) {
+						await player.discard(card);
+					}
 				},
-				ai: () => -1,
+				ai(player) {
+					return player.countCards("he") ? -1 : 0;
+				},
 			},
 			{
 				str: "受到一点伤害",
@@ -16583,24 +16597,28 @@ const skills = {
 				key: "link",
 				async eff(event, trigger, player) {
 					if (!player.isLinked()) {
-						player.link();
+						await player.link();
 					}
 				},
-				ai: () => -1,
+				ai(player) {
+					return player.isLinked() ? 0 : -1;
+				},
 			},
 			{
 				str: "翻面",
 				key: "turnover",
 				async eff(event, trigger, player) {
 					if (!player.isTurnedOver()) {
-						player.turnOver();
+						await player.turnOver();
 					}
 				},
-				ai: () => -7,
+				ai(player) {
+					return player.isTurnedOver() ? 0 : -7;
+				},
 			},
 			{
 				str: "手牌上限-1",
-				key: "",
+				key: "handLimitSub",
 				async eff(event, trigger, player) {
 					if (!player.hasSkill("jlsg_dieyun_buff", null, false, false)) {
 						player.addSkill("jlsg_dieyun_buff");
@@ -16612,7 +16630,7 @@ const skills = {
 			},
 			{
 				str: "出杀次数-1",
-				key: "",
+				key: "useShaSub",
 				async eff(event, trigger, player) {
 					if (!player.hasSkill("jlsg_dieyun_buff", null, false, false)) {
 						player.addSkill("jlsg_dieyun_buff");
@@ -16632,12 +16650,18 @@ const skills = {
 						_status.jlsg_dieyun_skilly = skills.randomGet();
 						return `失去技能:${get.poptip(_status.jlsg_dieyun_skilly)}`;
 					}
+					_status.jlsg_dieyun_skilly = null;
+					return "失去技能";
 				},
-				key: "removerSkill",
+				key: "removeSkill",
 				async eff(event, trigger, player) {
-					await player.removeSkills(_status.jlsg_dieyun_skilly);
+					if (_status.jlsg_dieyun_skilly) {
+						await player.removeSkills(_status.jlsg_dieyun_skilly);
+					}
 				},
-				ai: () => -10,
+				ai() {
+					return _status.jlsg_dieyun_skilly ? -10 : 0;
+				},
 			},
 		],
 		filter(event, player, name, indexedData) {
@@ -16649,54 +16673,58 @@ const skills = {
 			const key = lib.jlsg.debuffSkill.translate[event.name];
 			const info = lib.jlsg.debuffSkill.getInfo(event, target, key);
 			const list = [];
-			if (key && info.bool) {
-				info.key = key;
-				info.debuff = true;
-				list.push(info);
-			}
-			if (!key || !info.bool) {
-				if (event.name == "gain") {
-					const num = event.cards.length;
-					list.push({
-						key: "gain",
-						bool: true,
-						num: num,
-						str: `获得${num}张牌`,
-					});
-				} else if (event.name == "gainMaxHp") {
-					const num = event.num;
-					list.push({
-						key: "gainMaxHp",
-						bool: true,
-						num: num,
-						str: `获得${num}点体力上限`,
-					});
-				} else if (event.name == "recover") {
-					const num = event.num;
-					list.push({
-						key: "recover",
-						bool: true,
-						num: num,
-						str: `回复${num}点体力`,
-					});
-				} else if (event.name == "link" && player.isLinked()) {
-					list.push({ key: "link", bool: true, str: "重置" });
-				} else if (event.name == "turnOver" && player.isTurnedOver()) {
-					list.push({ key: "turnover", bool: true, str: "翻至正面" });
+			const isChangeSkillsAfter = name == "changeSkillsAfter";
+			if (!isChangeSkillsAfter) {
+				if (key && info.bool) {
+					info.key = key;
+					info.debuff = true;
+					list.push(info);
+				}
+				if (!key || !info.bool) {
+					if (event.name == "gain") {
+						const num = event.cards.length;
+						list.push({
+							key: "gain",
+							bool: true,
+							num: num,
+							str: `获得${num}张牌`,
+						});
+					} else if (event.name == "gainMaxHp") {
+						const num = event.num;
+						list.push({
+							key: "gainMaxHp",
+							bool: true,
+							num: num,
+							str: `获得${num}点体力上限`,
+						});
+					} else if (event.name == "recover") {
+						const num = event.num;
+						list.push({
+							key: "recover",
+							bool: true,
+							num: num,
+							str: `回复${num}点体力`,
+						});
+					} else if (event.name == "link" && target.isLinked()) {
+						list.push({ key: "link", bool: true, str: "重置" });
+					} else if (event.name == "turnOver" && target.isTurnedOver()) {
+						list.push({ key: "turnover", bool: true, str: "翻至正面" });
+					}
 				}
 			}
-			if (["changeSkills", "addMark"].includes(event.name)) {
-				if (event.addSkill?.length) {
+			if (["changeSkills", "addMark", "removeMark"].includes(event.name)) {
+				if (!isChangeSkillsAfter && event.addSkill?.length) {
 					list.push({
 						key: "addSkill",
 						bool: true,
+						num: event.addSkill.length,
 						str: `获得技能:${event.addSkill.map(item => get.poptip(item)).join("、")}`,
 					});
 				}
-				const note = target.getStorage("jlsg_dieyun_note") || [target.hp, 1];
 				const note2 = [target.getHandcardLimit(), target.getCardUsable("sha", true)];
-				const limit = note[0] - note2[0],
-					sha = note[1] - note2[1];
+				const note = target.getStorage("jlsg_dieyun_note") || note2.slice();
+				const limit = note2[0] - note[0],
+					sha = note2[1] - note[1];
 				if (limit > 0) {
 					list.push({
 						key: "handLimitAdd",
@@ -16710,7 +16738,7 @@ const skills = {
 						bool: true,
 						num: -limit,
 						debuff: true,
-						str: `手牌上限-${limit}`,
+						str: `手牌上限-${-limit}`,
 					});
 				}
 				if (sha > 0) {
@@ -16726,10 +16754,10 @@ const skills = {
 						bool: true,
 						num: -sha,
 						debuff: true,
-						str: `出杀次数-${sha}`,
+						str: `出杀次数-${-sha}`,
 					});
 				}
-				game.broadcastAll((player, note) => target.setStorage("jlsg_dieyun_note", note), player, note2);
+				game.broadcastAll((target, note) => target.setStorage("jlsg_dieyun_note", note), target, note2);
 			}
 			return list;
 		},
@@ -16738,23 +16766,28 @@ const skills = {
 			const info = event.indexedData;
 			let str = "";
 			let randomEff = get.info("jlsg_dieyun").randomBuffList.randomGet();
+			const getStr = eff => {
+				const value = typeof eff.str == "string" ? eff.str : eff.str(target);
+				return value || "";
+			};
 			const controls = [
 				link => {
 					if (link == "刷新") {
-						if (player.storage.jlsg_dieyun > 0) {
+						if ((player.storage.jlsg_dieyun ?? 0) > 0) {
 							randomEff = get
 								.info("jlsg_dieyun")
-								.randomBuffList.filter(i => i.key != info.key)
+								.randomBuffList.filter(i => i.key != randomEff.key)
 								.randomGet();
-							if (typeof randomEff.str == "string") {
-								str = randomEff.str;
-							} else {
-								str = randomEff.str(target);
-							}
+							str = getStr(randomEff);
 							const prompt = `是否将${get.translation(target)}的${info.str}变为${str}`;
-							get.event().dialog.querySelector(".caption").innerHTML = prompt;
-							let num = player.storage.jlsg_dieyun;
-							player.setStorage("jlsg_dieyun", --num);
+							const evt = get.event();
+							evt.set("eff", randomEff);
+							const caption = evt.dialog?.querySelector(".caption");
+							if (caption) {
+								caption.innerHTML = prompt;
+							}
+							let num = player.storage.jlsg_dieyun ?? 0;
+							player.setStorage("jlsg_dieyun", Math.max(0, num - 1));
 							player.markSkill("jlsg_dieyun");
 						} else {
 							player.chat("没有刷新次数了哦");
@@ -16763,11 +16796,7 @@ const skills = {
 					return;
 				},
 			];
-			if (typeof randomEff.str == "string") {
-				str = randomEff.str;
-			} else {
-				str = randomEff.str(target);
-			}
+			str = getStr(randomEff);
 			const next = player
 				.chooseBool(`是否将${get.translation(target)}的${info.str}变为${str}`)
 				.set("custom", {
@@ -16792,11 +16821,21 @@ const skills = {
 					const buff = evt.eff;
 					const target = evt.dy_target;
 					const att = get.attitude(player, target);
+					const raw = buff.ai(target);
+					const value = typeof raw == "number" ? raw : 0;
+					const key = (debuff.key || "").toLowerCase();
+					let magnitude = typeof debuff.num == "number" ? debuff.num : 1;
+					if (key == "turnover") {
+						magnitude = 7;
+					} else if (key == "link") {
+						magnitude = 1;
+					} else if (key == "removeskill") {
+						magnitude = Math.max(1, debuff.num || 1) * 10;
+					}
 					if (att > 0) {
-						return debuff.debuff || buff.ai(target) > debuff.num;
+						return debuff.debuff ? value > -magnitude : value > magnitude;
 					} else {
-						const num = buff.ai(target);
-						return (!debuff.debuff && num < debuff.num) || num < 0;
+						return debuff.debuff ? value < -magnitude : value < magnitude;
 					}
 				})
 				.set("debuff", info)
@@ -16819,14 +16858,18 @@ const skills = {
 			const { info, str } = event.cost_data;
 			const data = event.indexedData;
 			const buffname = data.key;
-			if (buffname == "handLimitAdd") {
-				let num = player.storage.jlsg_dieyun_sxnum ?? 0;
-				num -= data.num;
-				target.setStorage("jlsg_dieyun_sxnum", num, true);
-			} else if (buffname == "useShaAdd") {
-				let num = player.storage.jlsg_dieyun_shanum ?? 0;
-				num -= data.num;
-				target.setStorage("jlsg_dieyun_shanum", num, true);
+			if (buffname == "handLimitAdd" || buffname == "useShaAdd") {
+				if (!target.hasSkill("jlsg_dieyun_buff", null, false, false)) {
+					target.addSkill("jlsg_dieyun_buff");
+				}
+				const storageKey = buffname == "handLimitAdd" ? "jlsg_dieyun_sxnum" : "jlsg_dieyun_shanum";
+				let num = target.storage[storageKey] ?? 0;
+				if (data.debuff) {
+					num += data.num;
+				} else {
+					num -= data.num;
+				}
+				target.setStorage(storageKey, num, true);
 			} else if (buffname == "addSkill") {
 				trigger.addSkill = [];
 			} else if (buffname == "removeSkill") {
@@ -16843,6 +16886,9 @@ const skills = {
 			next.player = target;
 			next.setContent(info.eff);
 			await next;
+			if (target.isAlive()) {
+				game.broadcastAll((target, note) => target.setStorage("jlsg_dieyun_note", note), target, [target.getHandcardLimit(), target.getCardUsable("sha", true)]);
+			}
 		},
 		group: ["jlsg_dieyun_refresh"],
 		subSkill: {
@@ -16881,7 +16927,7 @@ const skills = {
 			player: "loseMaxHpAfter",
 		},
 		filter(event, player) {
-			return player.maxHp == 1;
+			return player.maxHp == 1 && event.num > 0;
 		},
 		async cost(event, trigger, player) {
 			const { targets, links, bool } = await player
@@ -16908,7 +16954,7 @@ const skills = {
 						return 1;
 					},
 					ai2(target) {
-						const phase = ui.selected.buttons?.[0].link;
+						const phase = ui.selected.buttons?.[0]?.link;
 						const player = get.player();
 						if (["phaseUse", "phaseDraw"].includes(phase)) {
 							return -get.attitude(player, target);
@@ -16929,14 +16975,12 @@ const skills = {
 			};
 		},
 		async content(event, trigger, player) {
-			const {
-				targets: [target],
-				cost_data,
-			} = event;
-			const {
-				links: [phase],
-			} = cost_data;
-			const list = target.getStorage("jlsg_juexian_buff");
+			const target = event.targets?.[0];
+			const phase = event.cost_data?.links?.[0];
+			if (!target || !phase) {
+				return;
+			}
+			const list = target.getStorage("jlsg_juexian_buff").slice();
 			if (!target.hasSkill("jlsg_juexian_buff", null, false, false)) {
 				target.addSkill("jlsg_juexian_buff");
 			}
@@ -16955,7 +16999,7 @@ const skills = {
 					return player.storage.jlsg_juexian_buff?.length;
 				},
 				async content(event, trigger, player) {
-					const list = trigger.phaseList ?? lib.phaseName.slice();
+					const list = (trigger.phaseList ?? lib.phaseName).slice();
 					const skip = player.storage.jlsg_juexian_buff;
 					skip.forEach(phase => {
 						list.remove(phase);
