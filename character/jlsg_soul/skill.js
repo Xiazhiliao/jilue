@@ -15848,7 +15848,7 @@ const skills = {
 			},
 			cardUsable(card, player, num) {
 				let vcard = get.autoViewAs(card);
-				if (vcard.cards.some(cardx => cardx.hasGaintag("eternal_jlsg_qugu"))) {
+				if (vcard.cards?.some(cardx => cardx.hasGaintag("eternal_jlsg_qugu"))) {
 					return Infinity;
 				}
 			},
@@ -15865,11 +15865,19 @@ const skills = {
 			});
 		},
 		filter(event, player) {
-			let type = get.type(event.card, null, false),
-				suit = get.suit(event.card, false),
-				lastCard = game.getAllGlobalHistory("useCard", evt => evt != event).at(-1)?.card;
+			let type = get.type(event.card, null, false);
+			if (!["basic", "trick"].includes(type)) {
+				return false;
+			}
+			let name = get.name(event.card, false),
+				info = lib.card[name];
+			if (!info || info.notarget || !info.enable) {
+				return false;
+			}
+			let suit = get.suit(event.card, false),
+				lastCard = game.getAllGlobalHistory("useCard", evt => evt != event, event).at(-1)?.card;
 			let suit2 = get.suit(lastCard, false);
-			if (!["basic", "trick"].includes(type) || suit == suit2) {
+			if (suit == suit2) {
 				return false;
 			}
 			return !event.player.isDying();
@@ -15895,12 +15903,16 @@ const skills = {
 		async cost(event, trigger, player) {
 			let first,
 				type = get.type(trigger.card, null, false),
-				card = game.getAllGlobalHistory("useCard", evt => evt != trigger).at(-1)?.card;
+				card = game.getAllGlobalHistory("useCard", evt => evt != trigger, trigger).at(-1)?.card;
 			let suit = get.suit(card, false);
-			let cards = lib.cardPile.standard
-				.concat(lib.cardPile.extra)
+			let cards = (lib.cardPile.standard || [])
+				.concat(lib.cardPile.extra || [])
 				.filter(info => {
-					if (!trigger.targets.some(target => lib.filter.targetEnabled3({ name: info[2] }, trigger.player, target) || (target == trigger.player && get.info("jlsg_qugu").checkPlayer({ name: info[2] }, trigger.player, target)))) {
+					const cardInfo = lib.card[info[2]];
+					if (!cardInfo || cardInfo.notarget || !cardInfo.enable) {
+						return false;
+					}
+					if (!trigger.targets.length || !trigger.targets.every(target => lib.filter.targetEnabled3({ name: info[2] }, trigger.player, target) || (target == trigger.player && get.info("jlsg_qugu").checkPlayer({ name: info[2] }, trigger.player, target)))) {
 						return false;
 					}
 					if (!card) {
@@ -15945,6 +15957,16 @@ const skills = {
 			trigger.set("card", card);
 			game.log(player, "令", card, "不可响应且造成伤害为真实伤害");
 			trigger.directHit.addArray(game.players);
+			if (lib.skill.qinggang2) {
+				trigger.targets.forEach(target => {
+					target.addTempSkill("qinggang2");
+					if (!Array.isArray(target.storage.qinggang2)) {
+						target.storage.qinggang2 = [];
+					}
+					target.storage.qinggang2.add(card);
+					target.markSkill("qinggang2");
+				});
+			}
 			let next = player.draw(2);
 			next.gaintag.add("eternal_jlsg_qugu");
 			await next;
@@ -15955,8 +15977,11 @@ const skills = {
 				hookTrigger: {
 					block(event, player, triggername, skill) {
 						if (skill == "_lianhuan") {
-							delete event.nature;
-							return true;
+							if (event.player == player && event.card?.realDamage) {
+								delete event.nature;
+								return true;
+							}
+							return false;
 						}
 						if (event.player != player || skill == "jlsg_qugu") {
 							return false;
@@ -15975,7 +16000,8 @@ const skills = {
 						} else if (event.name == "damage") {
 							return event.card?.realDamage;
 						} else if (event.name == "chooseToUse" && event.type == "dying") {
-							return event.getParent("dying").reason?.card?.realDamage;
+							const dying = event.getParent("dying");
+							return dying?.player == player && dying?.reason?.card?.realDamage;
 						}
 					},
 				},
@@ -16039,7 +16065,7 @@ const skills = {
 					if (skInfo.round && target.storage[sk + "_roundcount"]) {
 						usedSkill.push(skill);
 					}
-					if (target.storage["tempban_" + sk]) {
+					if (target.storage["temp_ban_" + sk]) {
 						usedSkill.push(skill);
 					}
 					if (target.awakenedSkills.includes(sk)) {
@@ -16091,73 +16117,41 @@ const skills = {
 				},
 				onremove: ["jlsg_suhui"],
 				async content(event, trigger, player) {
-					let result = await player.chooseBool(get.prompt2("jlsg_suhui")).forResult();
-					if (result.bool) {
-						let target = player.storage.jlsg_suhui.target;
-						if (!target.isAlive()) {
-							return;
-						}
-						let cards = target.getCards("hej");
-						let next = target.lose(cards, ui.cardPile, "insert");
-						next.set("log", false);
-						next.set("_triggered", next);
-						next.set("insert_index", () => ui.cardPile.firstChild);
-						next.set("getlx", true);
-						await next;
-						for (let key in player.storage.jlsg_suhui) {
-							if (["target", "usedSkill", "tags"].includes(key)) {
-								continue;
-							}
-							let info = player.storage.jlsg_suhui[key];
-							if (key == "skill") {
-								let loseSkill = game.expandSkills(
-									target.getSkills(null, false, false, true).filter(skill => {
-										let info = get.info(skill);
-										return info && !info.charlotte && get.skillInfoTranslation(skill, target).length;
-									})
-								);
-								let gainSkill = game.expandSkills(info);
-								let usedSkill = player.storage.jlsg_suhui.usedSkill;
-								let refreshSkill = gainSkill.filter(skill => !usedSkill.includes(skill));
-								target.refreshSkill(refreshSkill);
-								target.removeSkill(loseSkill);
-								target.addSkill(gainSkill);
-							} else if (key == "judge") {
-								if (target.isDisabledJudge()) {
+					let target = player.storage.jlsg_suhui?.target;
+					if (target?.isAlive()) {
+						let result = await player.chooseBool(get.prompt2("jlsg_suhui")).forResult();
+						if (result.bool) {
+							const cardMap = new Map();
+							let cards = target.getCards("hej");
+							let next = target.lose(cards, ui.cardPile, "insert");
+							next.set("log", false);
+							next.set("_triggered", null);
+							next.set("insert_index", () => ui.cardPile.firstChild);
+							next.set("getlx", true);
+							await next;
+							for (let key in player.storage.jlsg_suhui) {
+								if (["target", "usedSkill", "tags"].includes(key)) {
 									continue;
 								}
-								for (let card of info) {
-									let owner = get.owner(card);
-									if (owner) {
-										let next = owner.lose(card);
-										next.set("_triggered", null);
-										await next;
-										owner.$throw(card);
-									}
-									let cards = card[card.cardSymbol].cards;
-									let cardx = get.autoViewAs(card, cards);
-									target.addVirtualJudge(cardx, cards);
-								}
-							} else if (key == "equip") {
-								for (let card of info) {
-									if (!target.canEquip(card)) {
+								let info = player.storage.jlsg_suhui[key];
+								if (key == "skill") {
+									let loseSkill = game.expandSkills(
+										target.getSkills(null, false, false, true).filter(skill => {
+											let info = get.info(skill);
+											return info && !info.charlotte && get.skillInfoTranslation(skill, target).length;
+										})
+									);
+									let gainSkill = game.expandSkills(info);
+									let usedSkill = player.storage.jlsg_suhui.usedSkill;
+									let refreshSkill = gainSkill.filter(skill => !usedSkill.includes(skill) && !usedSkill.includes(get.sourceSkillFor(skill)));
+									target.refreshSkill(refreshSkill);
+									target.removeSkill(loseSkill);
+									target.addSkill(gainSkill);
+								} else if (key == "judge") {
+									if (target.isDisabledJudge()) {
 										continue;
 									}
-									let owner = get.owner(card);
-									if (owner) {
-										let next = owner.lose(card);
-										next.set("_triggered", null);
-										await next;
-										owner.$throw(card);
-									}
-									let cards = card[card.cardSymbol].cards;
-									let cardx = get.autoViewAs(card, cards);
-									target.directequip([cardx]);
-								}
-							} else if (key == "hand") {
-								let cards = [];
-								for (let card of info) {
-									if (get.position(card)) {
+									for (let card of info) {
 										let owner = get.owner(card);
 										if (owner) {
 											let next = owner.lose(card);
@@ -16165,22 +16159,57 @@ const skills = {
 											await next;
 											owner.$throw(card);
 										}
-										cards.push(card);
-									} else {
-										cards.push(lib.jlsg.createTempCard(card.name, card.suit, card.nature, card.number));
+										let cards = card[card.cardSymbol]?.cards || [card];
+										let cardx = get.autoViewAs(card, cards);
+										target.addVirtualJudge(cardx, cards);
 									}
+								} else if (key == "equip") {
+									for (let card of info) {
+										if (!target.canEquip(card)) {
+											continue;
+										}
+										let owner = get.owner(card);
+										if (owner) {
+											let next = owner.lose(card);
+											next.set("_triggered", null);
+											await next;
+											owner.$throw(card);
+										}
+										let cards = card[card.cardSymbol]?.cards || [card];
+										let cardx = get.autoViewAs(card, cards);
+										target.directequip([cardx]);
+									}
+								} else if (key == "hand") {
+									let cards = [];
+									for (let card of info) {
+										if (get.position(card)) {
+											let owner = get.owner(card);
+											if (owner) {
+												let next = owner.lose(card);
+												next.set("_triggered", null);
+												await next;
+												owner.$throw(card);
+											}
+											cards.push(card);
+										} else {
+											let cardx = lib.jlsg.createTempCard(card.name, card.suit, card.nature, card.number);
+											if (cardx) {
+												cardMap.set(card, cardx);
+												cards.push(cardx);
+											}
+										}
+									}
+									target.directgain(cards);
+								} else {
+									target[key] = info;
 								}
-								target.directgain(cards);
-							} else {
-								target[key] = info;
 							}
+							for (let tag in player.storage.jlsg_suhui.tags) {
+								let cards = player.storage.jlsg_suhui.tags[tag].map(card => cardMap.get(card) || card);
+								target.addGaintag(cards, tag);
+							}
+							target.update();
 						}
-						for (let tag in player.storage.jlsg_suhui.tags) {
-							let cards = player.storage.jlsg_suhui.tags[tag];
-							target.addGaintag(cards, tag);
-						}
-						player.setStorage("jlsg_suhui", {});
-						target.update();
 					}
 					player.removeSkill("jlsg_suhui_huisu");
 					player.setStorage("jlsg_suhui", {});
