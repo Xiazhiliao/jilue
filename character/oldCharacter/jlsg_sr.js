@@ -415,8 +415,7 @@ export default {
 					},
 					async content(event, trigger, player) {
 						player.addTempSkill("jlsg_yinmeng_used", { player: "phaseUseAfter" });
-						player.storage.jlsg_yinmeng_used++;
-						player.markSkill("jlsg_yinmeng_used");
+						player.setStorage("jlsg_yinmeng_used", (player.storage.jlsg_yinmeng_used || 0) + 1, true);
 						const {
 							targets: [target],
 						} = event;
@@ -476,9 +475,6 @@ export default {
 					},
 					subSkill: {
 						used: {
-							init(player, skill) {
-								player.setStorage(skill, 0, true);
-							},
 							onremove: true,
 							mark: true,
 							intro: {

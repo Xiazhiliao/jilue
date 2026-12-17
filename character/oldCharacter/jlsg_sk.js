@@ -62,7 +62,7 @@ export default {
 					popup: false,
 					async content(event, trigger, player) {
 						await player.discard(event.cards);
-						trigger.player.storage.jlsg_yingge_buff = event.cards[0].number;
+						trigger.player.setStorage("jlsg_yingge_buff", event.cards[0].number, true);
 						trigger.player.addTempSkill("jlsg_yingge_buff", "phaseUseAfter");
 					},
 					subSkill: {
@@ -307,10 +307,10 @@ export default {
 					forbid: ["hearth", "guozhan"],
 					changeSeat: true,
 					init(player) {
-						player.storage.jlsg_xinghan_token = lib.group.filter(g => lib.jlsg.characterList.some(c => get.character(c, 1) == g));
-						player.storage.jlsg_xinghan_location = false;
-						player.storage.jlsg_xinghan = [];
-						player.storage.jlsg_xinghan_removed = [];
+						player.setStorage("jlsg_xinghan_token", lib.group.filter(g => lib.jlsg.characterList.some(c => get.character(c, 1) == g)), true);
+						player.setStorage("jlsg_xinghan_location", false, true);
+						player.setStorage("jlsg_xinghan", [], true);
+						player.setStorage("jlsg_xinghan_removed", [], true);
 						if (_status.jlsg_xinghan_init) {
 							return;
 						}
@@ -547,13 +547,13 @@ export default {
 								}
 							}
 						}
-						recruit.storage.jlsg_xinghan_recruit = player;
+						recruit.setStorage("jlsg_xinghan_recruit", player, true);
 						recruit.addSkill("jlsg_xinghan_recruit");
 						const draw = recruit.draw(2);
 						draw._triggered = null;
 						await draw;
 						game.log(player, "招募了", recruit);
-						player.storage.jlsg_xinghan_location = !player.storage.jlsg_xinghan_location;
+						player.setStorage("jlsg_xinghan_location", !player.storage.jlsg_xinghan_location, true);
 						recruit._trueMe = player;
 						game.addGlobalSkill("autoswap");
 						// await game.delayx(0.3);
@@ -641,8 +641,8 @@ export default {
 						}
 						const players = player.storage.jlsg_xinghan.concat(player);
 						for (let p of players) {
-							p.storage.zhibi = p.getStorage("zhibi").concat(recruit);
-							recruit.storage.zhibi = recruit.getStorage("zhibi").concat(p);
+							p.setStorage("zhibi", p.getStorage("zhibi").concat(recruit), true);
+							recruit.setStorage("zhibi", recruit.getStorage("zhibi").concat(p), true);
 							p.ai.modAttitudeFrom = function (from, to, att) {
 								from = from.storage.jlsg_xinghan_recruit || from;
 								to = to.storage.jlsg_xinghan_recruit || to;

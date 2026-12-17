@@ -1838,11 +1838,11 @@ const skills = {
 					}
 					const { checkUpgrade } = get.info("_jlsgsr_upgrade");
 					const upgrade = checkUpgrade(player, "jlsg_manwu");
-					target.storage.jlsg_manwu_check = true;
+					target.setStorage("jlsg_manwu_check", true);
 					const lebu = get.effect(player, get.autoViewAs({ name: "lebu" }, "unsure"), player) / 10,
 						shunshou = get.effect(player, { name: "shunshou_copy2" }, target) / 10,
 						losHp = get.effect(player, { name: "losehp" }, target) / 10;
-					delete target.storage.jlsg_manwu_check;
+					target.removeStorage("jlsg_manwu_check");
 					if (player.hasCards("h", card => get.suit(card) === "diamond")) {
 						return [1, 0, 1, lebu];
 					} else if (upgrade) {
@@ -3018,7 +3018,7 @@ const skills = {
 					if (upgrade) {
 						await player.draw();
 					}
-					player.setStorage("jlsg_youxia_phase", "yes");
+					player.setStorage("jlsg_youxia_phase", "yes", true);
 				},
 			},
 			phase: {
@@ -3031,7 +3031,7 @@ const skills = {
 					return player.getStorage("jlsg_youxia_phase") == "yes";
 				},
 				async content(event, trigger, player) {
-					player.setStorage("jlsg_youxia_phase", "no");
+					player.setStorage("jlsg_youxia_phase", "no", true);
 					let next = player.phaseUse();
 					trigger.after.push(next);
 				},
@@ -3927,7 +3927,7 @@ const skills = {
 				if (player.storage.jlsg_benxi_check || get.name(card, player) !== "sha") {
 					return num;
 				}
-				player.storage.jlsg_benxi_check = true;
+				player.setStorage("jlsg_benxi_check", true, true);
 				const { checkUpgrade } = get.info("_jlsgsr_upgrade");
 				const upgrade = checkUpgrade(player, "jlsg_benxi");
 				if (upgrade) {
@@ -3935,7 +3935,7 @@ const skills = {
 				} else {
 					num = get.order({ name: "guohe" }, player) + 0.1;
 				}
-				delete player.storage.jlsg_benxi_check;
+				player.removeStorage("jlsg_benxi_check");
 				return num;
 			},
 		},
@@ -4335,7 +4335,7 @@ const skills = {
 						})
 						.forResult();
 					if (links?.length > 0) {
-						target.setStorage("jlsg_shuixi_disable", links);
+						target.setStorage("jlsg_shuixi_disable", links, true);
 						target.addTempSkill("jlsg_shuixi_disable");
 					}
 				}
@@ -4344,7 +4344,7 @@ const skills = {
 		subSkill: {
 			disable: {
 				onremove(player, skill) {
-					player.setStorage("jlsg_shuixi_disable", []);
+					player.setStorage("jlsg_shuixi_disable", [], true);
 					player.enableSkill(skill);
 				},
 				init(player, skill) {
@@ -5087,7 +5087,7 @@ const skills = {
 			const upgrade = checkUpgrade(player, event.name);
 			const target = event.targets[0];
 			if (!player.getStorage("jlsg_chouxi")?.length) {
-				player.when({ player: "phaseUseEnd" }).then(async (event, trigger, player) => player.setStorage("jlsg_chouxi", []));
+				player.when({ player: "phaseUseEnd" }).then(async (event, trigger, player) => player.setStorage("jlsg_chouxi", [], true));
 			}
 			player.markAuto("jlsg_chouxi", [target]);
 			let num = upgrade ? 3 : 2;

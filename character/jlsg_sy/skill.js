@@ -1728,8 +1728,8 @@ const skills = {
 						return;
 					}
 					player.setStorage("jlsgsy_meihuo", true);
-					const useEff = ui.selected.cards.reduce((sum, card) => target.getUseValue(card, false, false), 0);
-					player.setStorage("jlsgsy_meihuo", undefined);
+					const useEff = ui.selected.cards.reduce((sum, card) => sum + target.getUseValue(card, false, false), 0);
+					player.removeStorage("jlsgsy_meihuo");
 					return Math.log(useEff);
 				},
 			},
@@ -1770,7 +1770,7 @@ const skills = {
 					}
 					target.setStorage("jlsgsy_yaoyan", true);
 					let result = [1, 0, 1, get.effect(player, card, player, player) / 2];
-					target.setStorage("jlsgsy_yaoyan", undefined);
+					target.removeStorage("jlsgsy_yaoyan");
 					return result;
 				},
 			},
@@ -3410,7 +3410,7 @@ const skills = {
 				}
 			}
 			num++;
-			player.setStorage(event.name, num);
+			player.setStorage(event.name, num, true);
 		},
 	},
 	jlsgsy_jinmie: {

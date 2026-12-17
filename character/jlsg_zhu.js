@@ -433,7 +433,7 @@ export default {
 						return;
 					} else if (get.info("_jlsg_zhuBuff").groupCheck(player, event.current)) {
 						if ((event.current == game.me && !_status.auto) || get.attitude(event.current, player) > 2 || event.current.isOnline()) {
-							player.setStorage("jlsg_hujia", true);
+							player.setStorage("jlsg_hujia", true, true);
 							const next = event.current.chooseToRespond("是否替" + get.translation(player) + "打出一张闪？", { name: "shan" });
 							next.set("ai", () => {
 								const event = _status.event;
@@ -445,7 +445,7 @@ export default {
 							result = await next.forResult();
 						}
 					}
-					player.setStorage("jlsg_hujia", false);
+					player.setStorage("jlsg_hujia", false, true);
 					if (result?.bool) {
 						await player.draw();
 						trigger.result = { bool: true, card: result.card, cards: result.cards };

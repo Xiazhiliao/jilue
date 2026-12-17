@@ -147,9 +147,9 @@ const skills = {
 							if (targetx?.isIn() || num <= 0 || player.storage.jlsg_beizhu_buff_check) {
 								return;
 							}
-							player.storage.jlsg_beizhu_buff_check = true;
+							player.setStorage("jlsg_beizhu_buff_check", true);
 							const eff = get.effect(targetx, card, player, target) / 10;
-							delete player.storage.jlsg_beizhu_buff_check;
+							player.removeStorage("jlsg_beizhu_buff_check");
 							if (card.name == "draw" && !target.isLinked()) {
 								return [0, eff];
 							} else if (get.tag(card, "draw")) {
@@ -224,9 +224,9 @@ const skills = {
 							if (targetx?.isIn() || num <= 0 || player.storage.jlsg_beizhu_debuff_check) {
 								return;
 							}
-							player.storage.jlsg_beizhu_debuff_check = true;
+							player.setStorage("jlsg_beizhu_debuff_check", true);
 							const eff = get.effect(targetx, card, player, target) / 10;
-							delete player.storage.jlsg_beizhu_debuff_check;
+							player.removeStorage("jlsg_beizhu_debuff_check");
 							if (card.name == "tiesuo" && !target.isLinked()) {
 								return [0, eff];
 							} else if (get.tag(card, "loseCard")) {
@@ -9439,7 +9439,7 @@ const skills = {
 				}
 			}
 			await trigger.player.gain(cards, "gain2");
-			player.setStorage("jlsg_yingge_effect", cards);
+			player.setStorage("jlsg_yingge_effect", cards, true);
 			trigger.player.addTempSkill("jlsg_yingge_buff", "phaseAfter");
 			player.addTempSkill("jlsg_yingge_effect", "phaseAfter");
 		},
@@ -9990,7 +9990,7 @@ const skills = {
 					player.addTempSkill("jlsg_quanxiang_block", ["phaseBeginStart", "phaseAfter", "phaseUseAfter"]);
 					player.addTempSkill("jlsg_quanxiang_loseHp");
 					let evt = target.loseHp(target.getHp());
-					player.setStorage("jlsg_quanxiang_loseHp", [target, evt]);
+					player.setStorage("jlsg_quanxiang_loseHp", [target, evt], true);
 					await evt;
 				}
 			} else {
@@ -12606,7 +12606,7 @@ const skills = {
 			const info = storage.get(target) || new Map();
 			info.set(result.links[0], 0);
 			storage.set(target, info);
-			player.setStorage(event.name, storage);
+			player.setStorage(event.name, storage, true);
 			player.addSkill("jlsg_fujian_useCard");
 		},
 		group: "jlsg_fujian_lose",
@@ -14407,10 +14407,14 @@ const skills = {
 						nameIndex = `name${Number(name) + 1}`;
 					}
 				}
-				player.setStorage("jlsg_xinghan_turn", {
-					nameIndex, //主副将位置
-					dead: [], //阵亡招募武将的势力
-				});
+				player.setStorage(
+					"jlsg_xinghan_turn",
+					{
+						nameIndex, //主副将位置
+						dead: [], //阵亡招募武将的势力
+					},
+					true
+				);
 				if (!nameIndex) {
 					return;
 				}
@@ -14429,8 +14433,7 @@ const skills = {
 			}
 		},
 		onremove(player, skill) {
-			player.setStorage(skill, undefined);
-			player.unmarkSkill(skill);
+			player.removeStorage(skill, true);
 			if (player.invisibleSkills.includes("jlsg_xinghan_turn")) {
 				player.removeInvisibleSkill("jlsg_xinghan_turn");
 			}
@@ -14936,7 +14939,7 @@ const skills = {
 							}
 							let turnStorage = player.getStorage("jlsg_xinghan_turn");
 							turnStorage.dead.add(info[1]);
-							player.setStorage("jlsg_xinghan_turn", turnStorage);
+							player.setStorage("jlsg_xinghan_turn", turnStorage, true);
 							game.broadcastAll(function (name) {
 								if (_status.characterlist) {
 									_status.characterlist.add(name);
@@ -16224,7 +16227,7 @@ const skills = {
 		checkList(event) {
 			const list = [0, 0, 0],
 				player = event.player;
-			player.storage.jlsg_jingce ??= { draw: 0, sha: 0 };
+			player.setStorage("jlsg_jingce", player.storage.jlsg_jingce ?? { draw: 0, sha: 0 }, true);
 			const num = player.getHistory("useCard", evt => {
 					return evt.getParent("phaseUse") == event.getParent("phaseUse");
 				}).length,
@@ -16274,7 +16277,7 @@ const skills = {
 		},
 		async content(event, trigger, player) {
 			const checkList = get.info(event.name).checkList(trigger)[1];
-			player.storage.jlsg_jingce ??= { draw: 0, sha: 0 };
+			player.setStorage("jlsg_jingce", player.storage.jlsg_jingce ?? { draw: 0, sha: 0 }, true);
 			if (checkList[0]) {
 				player.storage.jlsg_jingce.sha++;
 			}
@@ -17019,7 +17022,7 @@ const skills = {
 			if (trigger.name != "dying") {
 				await player.draw(2);
 			} else {
-				player.storage.jlsg_weizhong = true;
+				player.setStorage("jlsg_weizhong", true, true);
 				await player.recoverTo(player.maxHp);
 			}
 		},
@@ -17180,7 +17183,7 @@ const skills = {
 						}
 					} else {
 						if (!player.storage.jlsg_zhuihuan) {
-							player.storage.jlsg_zhuihuan = [[], []];
+							player.setStorage("jlsg_zhuihuan", [[], []], true);
 						} else {
 							player.storage.jlsg_zhuihuan[0] = player.storage.jlsg_zhuihuan[1].slice();
 							player.storage.jlsg_zhuihuan[1] = [];
@@ -17495,7 +17498,7 @@ const skills = {
 			record: {
 				audio: false,
 				init(player, skill) {
-					player.storage[skill] = [];
+					player.setStorage(skill, [], true);
 				},
 				onremove: true,
 				trigger: {
@@ -17527,14 +17530,17 @@ const skills = {
 							excluded: excluded.slice(),
 						});
 					} else {
-						player.storage[event.name] = player.storage[event.name].filter(evt => evt.card != trigger.card);
+						player.setStorage(
+							event.name,
+							player.storage[event.name].filter(evt => evt.card != trigger.card)
+						);
 					}
 					player.markSkill(event.name);
 				},
 			},
 			used: {
 				init(player, skill) {
-					player.storage[skill] = [];
+					player.setStorage(skill, [], true);
 				},
 				onremove: true,
 				mark: true,
@@ -20177,7 +20183,7 @@ const skills = {
 					const list = target.getStorage("jlsg_junbing_effect", [0, 0, 0]);
 					list[0] += 1;
 					list[1] += 1;
-					target.setStorage("jlsg_junbing_effect", list);
+					target.setStorage("jlsg_junbing_effect", list, true);
 					await target.draw(2);
 					if (!["shu", "wu", "qun"].includes(target.group)) {
 						await target.draw(2);

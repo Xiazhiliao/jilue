@@ -541,7 +541,7 @@ const skills = {
 					let number = get.number(event.cards[event.cards.length - 1]);
 					if (number) {
 						player.addTempSkill("jlsg_sslh_luoshen_hand");
-						player.setStorage("jlsg_sslh_luoshen_hand", number);
+						player.setStorage("jlsg_sslh_luoshen_hand", number, true);
 					}
 					break;
 				}

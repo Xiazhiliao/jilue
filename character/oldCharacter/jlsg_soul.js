@@ -1304,7 +1304,7 @@ export default {
 								[player.storage.jlsg_yinyang_s].filter(i => i)
 							)
 							.set("$handle", lib.jlsg.changeSkillsHandle);
-						player.setStorage("jlsg_yinyang_s", skill);
+						player.setStorage("jlsg_yinyang_s", skill, true);
 					},
 					getCurrentSkill(player) {
 						let diff = player.hp - player.getDamagedHp();
