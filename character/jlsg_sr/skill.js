@@ -1623,8 +1623,19 @@ const skills = {
 		selectTarget: [2, Infinity],
 		filterTarget(card, player, target) {
 			card ??= get.autoViewAs({ name: "juedou", isCard: true, storage: { nowuxie: true } }, []);
-			return game.hasPlayer(current => target.canUse(card, current, false, false));
+			if (!ui.selected.targets?.length) {
+				return game.hasPlayer(current => target.canUse(card, current, false, false) && current.canUse(card, target, false, false));
+			}
+			const targets = ui.selected.targets.concat([target]).sortBySeat(player);
+			for (const targetx of targets) {
+				const targetsx = targets.slice().sortBySeat(target);
+				if (!targetx.canUse(card, targetsx[1], false, false)) {
+					return false;
+				}
+			}
+			return true;
 		},
+		complexTarget: true,
 		selectTargetAi(event, player) {
 			const evt = event || _status.event;
 			const cache = evt?.getTempCache?.("jlsg_shujian", "targets");
