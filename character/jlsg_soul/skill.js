@@ -15876,8 +15876,11 @@ const skills = {
 			}
 			let suit = get.suit(event.card, false),
 				lastCard = game.getAllGlobalHistory("useCard", evt => evt != event, event).at(-1)?.card;
+			if (!lastCard) {
+				return false;
+			}
 			let suit2 = get.suit(lastCard, false);
-			if (suit == suit2) {
+			if (!lib.suit.includes(suit2) || suit == suit2) {
 				return false;
 			}
 			return !event.player.isDying();
@@ -15956,6 +15959,7 @@ const skills = {
 			game.log(player, "将", trigger.card, "改为", card);
 			trigger.set("card", card);
 			game.log(player, "令", card, "不可响应且造成伤害为真实伤害");
+			trigger.nowuxie = true;
 			trigger.directHit.addArray(game.players);
 			if (lib.skill.qinggang2) {
 				trigger.targets.forEach(target => {
@@ -16192,7 +16196,7 @@ const skills = {
 											}
 											cards.push(card);
 										} else {
-											let cardx = lib.jlsg.createTempCard(card.name, card.suit, card.nature, card.number);
+											let cardx = lib.jlsg.createTempCard(card.name, card.suit, card.nature || null, card.number);
 											if (cardx) {
 												cardMap.set(card, cardx);
 												cards.push(cardx);
