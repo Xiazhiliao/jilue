@@ -10236,7 +10236,7 @@ const skills = {
 			const parsed = get.info("jlsg_lunce").lunceParseSkillName(name);
 			return !!parsed && parsed.playerid === String(source.playerid);
 		},
-		/** 尚未发放的计策类型（任一存活角色持有该类型计策时视为已发放） */
+		/** 尚未发放的计策类型（任一未阵亡角色持有该类型计策时视为已发放，包含暂时离场/out角色） */
 		lunceAvailableTypes(source) {
 			const { LUNCE_TYPES, lunceSkillName } = get.info("jlsg_lunce");
 			return LUNCE_TYPES.filter(type => {
@@ -11000,7 +11000,11 @@ const skills = {
 					async content(event, trigger, player) {
 						const cards = player.getDiscardableCards(player, "he");
 						if (cards.length) {
-							await player.chooseToDiscard("he", cards.length, true);
+							await player.chooseToDiscard({
+								position: "he",
+								selectCard: [cards.length, cards.length],
+								forced: true,
+							});
 						}
 					},
 					effect(player, viewer) {
@@ -11918,7 +11922,7 @@ const skills = {
 						name = typePBTY["equip"].filter(i => get.subtype(i[2]) == name).randomGet()?.[2];
 					}
 					if (name) {
-						if (!suit && !nature) {
+						if (!suit && !nature && nature !== null) {
 							card = createTempCard(name, null, null, null, true);
 						} else {
 							card = createTempCard(name, suit, nature);
@@ -11936,6 +11940,7 @@ const skills = {
 			}
 		},
 		async processContent(event, trigger, player) {
+			// 约定：process 内容必须以 chooseTarget 作为首个键以初始化 targets，后续动作键才会执行
 			let targets, check;
 			for (let i in event.process) {
 				const args = event.process[i];
@@ -13066,12 +13071,12 @@ const skills = {
 								.forResult();
 							if (result.bool) {
 								const target = result.targets[0];
-								const cards = list.filter(name => canUseToOthers(target, name));
-								if (!cards.length) {
-									return;
-								}
 								event.cards = [];
 								while (event.cards.length < 6 && target.isIn()) {
+									const cards = list.filter(name => canUseToOthers(target, name));
+									if (!cards.length) {
+										break;
+									}
 									const card = getCard(cards.randomGet());
 									const targets = game
 										.filterPlayer(current => {
@@ -13082,7 +13087,7 @@ const skills = {
 										})
 										.sortBySeat(_status.currentPhase);
 									if (!targets.length) {
-										break;
+										continue;
 									}
 									event.cards.push(card.name);
 									await target.useCard(card, targets, false);
