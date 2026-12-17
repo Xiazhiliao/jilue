@@ -1,0 +1,114 @@
+name: Nightly Publish
+
+on:
+    schedule:
+        - cron: "11 13 * * *" # 每天 UTC 13:11（北京时间 21:11）运行，检查 PR-Branch 是否有更新
+    workflow_dispatch: # 允许手动点击按钮触发
+
+permissions:
+    contents: write # 允许 Actions 推送状态分支到仓库
+
+jobs:
+    publish:
+        name: Nightly Publish
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout PR-Branch
+              uses: actions/checkout@v6
+              with:
+                  ref: PR-Branch
+                  fetch-depth: 1
+
+            - name: Detect PR-Branch updates
+              id: detect
+              shell: bash
+              run: |
+                  HEAD_SHA="$(git rev-parse HEAD)"
+                  echo "当前 PR-Branch 提交: $HEAD_SHA"
+
+                  LAST_SHA=""
+                  if git fetch --depth=1 origin nightly-state:refs/remotes/origin/nightly-state 2>/dev/null; then
+                    LAST_SHA="$(git show refs/remotes/origin/nightly-state:.nightly-commit 2>/dev/null | tr -d '\r\n' || true)"
+                  fi
+
+                  echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+                  if [ -n "$LAST_SHA" ] && [ "$LAST_SHA" = "$HEAD_SHA" ]; then
+                    echo "上次夜间发布已包含该提交（$LAST_SHA），跳过发布。"
+                    echo "updated=false" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "检测到 PR-Branch 更新：${LAST_SHA:-无历史记录} -> $HEAD_SHA"
+                    echo "updated=true" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - name: Package extension
+              if: steps.detect.outputs.updated == 'true'
+              run: |
+                  mkdir -p dist output
+                  # 导出已跟踪文件并剔除开发文件，得到可直接导入无名杀的扩展目录
+                  git archive --format=tar HEAD | tar -x -C dist
+                  rm -rf dist/.github dist/.gitignore dist/depack.py
+
+            - name: Verify package
+              if: steps.detect.outputs.updated == 'true'
+              run: |
+                  test -f dist/extension.js
+                  test -f dist/info.json
+                  test -f dist/extension.css
+                  test -f dist/main/precontent.js
+                  test -f dist/main/content.js
+                  test -d dist/character
+                  test -d dist/card
+                  node -e "const info = require('./dist/info.json'); if (info.name !== '极略') { console.error('info.json 的 name 必须为 极略'); process.exit(1); } console.log('扩展名:', info.name, '版本:', info.version);"
+
+            - name: Resolve Nightly Metadata
+              id: info
+              if: steps.detect.outputs.updated == 'true'
+              shell: bash
+              run: |
+                  BUILD_TIME="$(TZ=Asia/Shanghai date --iso-8601=seconds)"
+                  BUILD_DATE="${BUILD_TIME%%T*}"
+                  VERSION="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('dist/info.json', 'utf8')).version)")"
+                  echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+                  echo "date=${BUILD_DATE//-/}" >> "$GITHUB_OUTPUT"
+                  echo "build_time=${BUILD_TIME}" >> "$GITHUB_OUTPUT"
+
+            - name: Create zip package
+              if: steps.detect.outputs.updated == 'true'
+              env:
+                  VERSION: ${{ steps.info.outputs.version }}
+                  DATE: ${{ steps.info.outputs.date }}
+              run: |
+                  cd dist
+                  zip -r -q "../output/极略-${VERSION}-nightly-${DATE}.zip" .
+
+            - name: Upload Nightly Artifact
+              if: steps.detect.outputs.updated == 'true'
+              uses: actions/upload-artifact@v7
+              with:
+                  name: 极略测试包-${{ steps.info.outputs.date }}
+                  path: output/极略-${{ steps.info.outputs.version }}-nightly-${{ steps.info.outputs.date }}.zip
+                  if-no-files-found: error
+                  archive: false
+                  retention-days: 7
+
+            - name: Update nightly state
+              if: steps.detect.outputs.updated == 'true'
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  TARGET_SHA: ${{ steps.detect.outputs.sha }}
+                  BUILD_TIME: ${{ steps.info.outputs.build_time }}
+              run: |
+                  git config --global user.name "github-actions[bot]"
+                  git config --global user.email "github-actions[bot]@users.noreply.github.com"
+
+                  git fetch origin
+                  git checkout --orphan nightly-state
+                  git reset --hard
+                  rm -rf *
+
+                  printf '%s\n' "$TARGET_SHA" > .nightly-commit
+                  printf '{\n\t"commit": "%s",\n\t"buildTime": "%s"\n}\n' "$TARGET_SHA" "$BUILD_TIME" > .nightly-meta.json
+
+                  git add -f .nightly-commit .nightly-meta.json
+                  git commit -m "Record nightly publish from $TARGET_SHA"
+                  git push -f origin nightly-state
