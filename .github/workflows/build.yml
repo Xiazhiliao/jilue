@@ -1,0 +1,64 @@
+name: build
+
+on:
+    push:
+        branches: [main]
+
+permissions:
+    contents: write # 允许 Actions 推送代码到仓库
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Package extension
+              run: |
+                  mkdir -p dist
+                  # 导出已跟踪文件并剔除开发文件，得到可直接导入无名杀的扩展目录
+                  git archive --format=tar HEAD | tar -x -C dist
+                  rm -rf dist/.github dist/.gitignore dist/depack.py
+
+            - name: Verify package
+              run: |
+                  test -f dist/extension.js
+                  test -f dist/info.json
+                  test -f dist/extension.css
+                  test -f dist/main/precontent.js
+                  test -f dist/main/content.js
+                  test -d dist/character
+                  test -d dist/card
+                  node -e "const info = require('./dist/info.json'); if (info.name !== '极略') { console.error('info.json 的 name 必须为 极略'); process.exit(1); } console.log('扩展名:', info.name, '版本:', info.version);"
+
+            - name: Deploy dist to branch
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  git config --global user.name "github-actions[bot]"
+                  git config --global user.email "github-actions[bot]@users.noreply.github.com"
+
+                  # 打包输出在 dist 目录
+                  if [ ! -d "dist" ]; then
+                    echo "错误: 打包输出目录不存在"
+                    exit 1
+                  fi
+
+                  # 临时保存打包结果
+                  mkdir -p /tmp/dist
+                  cp -r dist/* /tmp/dist/
+
+                  # 切换到打包分支
+                  git fetch origin
+                  git checkout --orphan build-output
+                  git reset --hard
+                  rm -rf *
+
+                  # 复制打包结果
+                  cp -r /tmp/dist/* .
+
+                  # 提交并推送
+                  git add -A
+                  git commit -m "Deploy dist from $GITHUB_SHA"
+                  git push -f origin build-output
