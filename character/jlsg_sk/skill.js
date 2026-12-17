@@ -9512,7 +9512,13 @@ const skills = {
 		async cost(event, trigger, player) {
 			event.result = await player
 				.chooseBool(`匡弼：是否取消${get.translation(trigger.card)}的所有目标并重新指定任意目标？`)
-				.set("ai", () => true)
+				.set("ai", (event, player) => {
+					const trigger = event.getTrigger();
+					const { card, player: source, targets, excluded } = trigger;
+					const targetsx = targets.slice();
+					targetsx.removeArray(excluded);
+					return targetsx.some(target => get.effect_use(target, card, source, player) < 0);
+				})
 				.forResult();
 		},
 		async content(event, trigger, player) {
