@@ -175,7 +175,7 @@ export async function precontent(config, originalPack) {
 							if (i == "bazhen") {
 								return;
 							}
-							var info = get.info(i);
+							const info = get.info(i);
 							return info && !get.is.locked(i) && !info.limited && !info.juexingji && !info.zhuSkill && !info.charlotte && !info.persevereSkill;
 						});
 						event.disableSkills.addArray(skills);
@@ -262,10 +262,10 @@ export async function precontent(config, originalPack) {
 			};
 		});
 	}
-	var jlsg = {
+	const jlsg = {
 		debug: {
 			logCurrentRanks() {
-				var logC = function (name) {
+				const logC = function (name) {
 					console.log(`${name} ${get.translation(name)} ${get.rank(name)}`);
 				};
 				Array.from(document.getElementsByClassName("character"))
@@ -644,7 +644,7 @@ export async function precontent(config, originalPack) {
 			}, ele);
 		},
 		showRepo() {
-			var mirrorURL = lib.extensionPack["极略"] && lib.extensionPack["极略"].mirrorURL;
+			const mirrorURL = lib.extensionPack["极略"] && lib.extensionPack["极略"].mirrorURL;
 			if (!mirrorURL) {
 				return;
 			}
@@ -668,10 +668,10 @@ export async function precontent(config, originalPack) {
 				return;
 			}
 			import("../modules/idb-keyval.js");
-			var version = lib.extensionPack["极略"].version;
+			const version = lib.extensionPack["极略"].version;
 			refNode.insertAdjacentHTML("afterend", `<div>当前版本${version}<br>正在获取最新版本号</div>`);
-			var cNode = refNode.nextSibling;
-			var responsePromise = fetch("https://api.github.com/repos/xiaoas/jilue/releases/latest", {
+			const cNode = refNode.nextSibling;
+			const responsePromise = fetch("https://api.github.com/repos/xiaoas/jilue/releases/latest", {
 				headers: {
 					accept: "application/vnd.github.v3+json",
 					"accept-language": "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7",
@@ -699,14 +699,14 @@ export async function precontent(config, originalPack) {
 				.then(successHandler, errorHandler)
 				.then(response => response.json())
 				.then(data => {
-					var latestVersion = data.tag_name;
+					let latestVersion = data.tag_name;
 					if (latestVersion.startsWith("v")) {
 						latestVersion = latestVersion.slice(1);
 					}
 					if (latestVersion > version) {
 						refNode.innerHTML = `更新至 ${latestVersion}<br>`;
 						window.jlsg.updateData = data;
-						var newFunc = `jlsg.updateGuard(this)`;
+						const newFunc = `jlsg.updateGuard(this)`;
 						refNode.setAttribute("onClick", newFunc);
 					} else {
 						refNode.innerHTML = `当前已经是最新版<br>`;
@@ -725,16 +725,16 @@ export async function precontent(config, originalPack) {
 		},
 		async update(refNode) {
 			// TODO
-			var latestTag = window.jlsg.updateData.tag_name;
-			var currentTag = "v" + lib.extensionPack["极略"].version;
-			var response = await fetch("https://api.github.com/repos/xiaoas/jilue/tags", {
+			const latestTag = window.jlsg.updateData.tag_name;
+			let currentTag = "v" + lib.extensionPack["极略"].version;
+			const response = await fetch("https://api.github.com/repos/xiaoas/jilue/tags", {
 				headers: {
 					accept: "application/vnd.github.v3+json",
 					"accept-language": "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7",
 				},
 				method: "GET",
 			});
-			var tags = await response.json();
+			let tags = await response.json();
 			tags = tags.map(t => t.name);
 			if (!tags.includes(currentTag)) {
 				if (tags.every(t => t > currentTag)) {
@@ -742,9 +742,9 @@ export async function precontent(config, originalPack) {
 				}
 				currentTag = tags.filter(t => t < currentTag).reduce((a, b) => (a < b ? b : a));
 			}
-			// var compareURI = `https://api.github.com/repos/xiaoas/jilue/compare/v2.1.0208...v2.2.0631`
-			var compareURI = `https://api.github.com/repos/xiaoas/jilue/compare/${currentTag}...${latestTag}`;
-			var cNode, data;
+			// const compareURI = `https://api.github.com/repos/xiaoas/jilue/compare/v2.1.0208...v2.2.0631`
+			const compareURI = `https://api.github.com/repos/xiaoas/jilue/compare/${currentTag}...${latestTag}`;
+			let cNode, data;
 			try {
 				refNode.insertAdjacentHTML("afterend", `<div>获取文件列表</div>`);
 				cNode = refNode.nextSibling;
@@ -762,19 +762,19 @@ export async function precontent(config, originalPack) {
 				cNode.innerHTML += " 失败";
 				return;
 			}
-			var files = data.files;
+			const files = data.files;
 			game.saveExtensionConfig("极略", "pendingFiles", JSON.stringify(files));
-			var idbKeyval;
+			let idbKeyval;
 			try {
 				idbKeyval = await import("../modules/idb-keyval.js");
 			} catch (e) {
 				idbKeyval = await import("https://cdn.jsdelivr.net/npm/idb-keyval@5/+esm");
 			}
-			var required = files.filter(f => ["added", "modified"].includes(f.status));
-			var blobs = await idbKeyval.getMany(required.map(f => f.sha));
-			// var downloads = required.map((f,i) => blobs[i] || fetch(f.raw_url))
-			var myMap = new Map();
-			var waitBuffer = [];
+			const required = files.filter(f => ["added", "modified"].includes(f.status));
+			let blobs = await idbKeyval.getMany(required.map(f => f.sha));
+			// const downloads = required.map((f,i) => blobs[i] || fetch(f.raw_url))
+			const myMap = new Map();
+			const waitBuffer = [];
 			// for (let f of required) {
 			//   if (f.raw_url.includes("raw.githubusercontent.com")) {
 			//     f.raw_url.replace("raw.githubusercontent.com", "raw.fastgit.org")
@@ -794,8 +794,8 @@ export async function precontent(config, originalPack) {
 			// required.forEach((f, i) => blobs[i] || myMap.set(fetch(f.raw_url), f))
 			refNode.insertAdjacentHTML("afterend", `<div>正在下载<span>0</span>/${required.length}请耐心等待</div><br>`);
 			cNode = refNode.nextSibling;
-			var [valNode] = cNode.getElementsByTagName("span");
-			var finishedCnt = {
+			const [valNode] = cNode.getElementsByTagName("span");
+			const finishedCnt = {
 				_v: null,
 				get v() {
 					return this._v;
@@ -805,7 +805,7 @@ export async function precontent(config, originalPack) {
 					valNode.innerHTML = _v.toString();
 				},
 			};
-			var downloadError = 0;
+			let downloadError = 0;
 			finishedCnt.v = required.length - myMap.size - waitBuffer.length;
 			while (myMap.size) {
 				let [completed] = await Promise.any(
@@ -939,7 +939,7 @@ export async function precontent(config, originalPack) {
 						}
 						str = '<hr><li>极略主公buff：<br>极略的特殊机制，当极略武将作为主公时，可以从三个随机主公技中选择并获得一个（如果游戏为双将模式，则额外选择一个主公技）<br>神势力角色当主公时，所有其他角色均视为与其势力相同，神势力角色可以响应所有势力的主公的主公技<br>详见：<a href="https://www.bilibili.com/opus/844481636614537270/?from=readlist">极略主公buff详情</a><br><li>极略主公技能一览：<br>' + str;
 					}
-					var more = ui.create.div(
+					const more = ui.create.div(
 						".hth_more",
 						`本拓展基于民间极略的某魔改版，因为当时那位作者说“修复了所有的bug”<br>
 					事实证明这种说法比较离谱<br>

@@ -129,7 +129,7 @@ export default {
 					if (get.attitude(viewer, player) <= 0) {
 						return 0;
 					}
-					var base = 0,
+					let base = 0,
 						hit = false;
 					if (get.cardtag(card, "yingbian_hit")) {
 						hit = true;

@@ -1520,7 +1520,7 @@ const skills = {
 		mod: {
 			aiOrder(player, card, num) {
 				if (typeof card == "object" && player.isPhaseUsing()) {
-					var evt = player.getLastUsed();
+					const evt = player.getLastUsed();
 					if (evt && evt.card && evt.card.number && evt.card.number === card.number) {
 						return num + 10;
 					}
@@ -1951,15 +1951,15 @@ const skills = {
 			/*
 			result: {
 			  target(player, target) {
-			    var result = 0;
+			    let result = 0;
 			    if (target.hasSkillTag('noe')) result += 4 + target.countCards('e');
 			    if (target.hasSkillTag('nolose') || target.hasSkillTag('nodiscard')) result += 5 + target.countCards('he') / 2;
 			    if (target.hasCard(function (card) {
 			      return ['baiyin', 'rewrite_baiyin'].includes(card.name);
 			    }, 'e') && target.isDamaged()) return 10 + result;
 			    if (target.hasCard(function (card) {
-			      var baiyin = ['baiyin', 'rewrite_baiyin'].includes(card.name);
-			      var bol = true;
+			      const baiyin = ['baiyin', 'rewrite_baiyin'].includes(card.name);
+			      const bol = true;
 			      return get.color(card) == 'black' && (baiyin && (target.isDamaged() ? !bol : bol));
 			    }, 'e')) return -6 + result;
 			    return -5 + result;
@@ -3175,7 +3175,7 @@ const skills = {
 			result: {
 				player: -1,
 				target(player, target) {
-					var th = target.countCards("h");
+					const th = target.countCards("h");
 					if (th + 1 > target.hp) {
 						return -1;
 					}
@@ -4684,7 +4684,7 @@ const skills = {
 					if (att <= 0) {
 						return 0;
 					}
-					var result = Math.max(9 - target.countCards("he"), 1);
+					let result = Math.max(9 - target.countCards("he"), 1);
 					if (target.hasJudge("lebu")) {
 						result -= 2;
 					}
@@ -4743,8 +4743,8 @@ const skills = {
 					if (target.hasJudge("lebu")) {
 						return 0;
 					}
-					var nh = target.countCards("h");
-					var np = player.countCards("h");
+					const nh = target.countCards("h");
+					const np = player.countCards("h");
 					if (player.hp == player.maxHp || player.countCards("h") <= 1) {
 						if (nh >= np - 1 && np <= player.hp && !target.hasSkill("haoshi")) {
 							return 0;
@@ -6070,7 +6070,7 @@ const skills = {
 					return Math.sign(get.effect(player, { name: "losehp" }, player, player));
 				},
 				target(player, target) {
-					var ts = game.filterPlayer(function (cur) {
+					const ts = game.filterPlayer(function (cur) {
 						return cur.inRangeOf(player) && player.canUse({ name: "sha" }, cur, false) && get.effect(cur, { name: "sha" }, player, player) > 0;
 					});
 					if (ts.length <= 1 || player.hp <= 1) {
@@ -6343,7 +6343,7 @@ const skills = {
 					_status.imchoosing = false;
 					resolve(event._result);
 				});
-				for (var i = 0; i < event.dialog.buttons.length; i++) {
+				for (let i = 0; i < event.dialog.buttons.length; i++) {
 					event.dialog.buttons[i].classList.add("selectable");
 				}
 				game.pause();
@@ -7385,7 +7385,7 @@ const skills = {
 					.set(
 						"ai",
 						function (target) {
-							var att = get.attitude(_status.event.player, target);
+							const att = get.attitude(_status.event.player, target);
 							if (_status.event.du) {
 								return -att;
 							}
@@ -7410,7 +7410,7 @@ const skills = {
 		audio: "ext:极略/audio/skill:2",
 		trigger: { source: "damageSource" },
 		filter(event, player) {
-			var phase = event.getParent("phaseUse");
+			const phase = event.getParent("phaseUse");
 			return event.card && event.card.name == "sha" && phase && phase.player == player;
 		},
 		forced: true,
@@ -7630,7 +7630,7 @@ const skills = {
 		},
 		check(event, player) {
 			let effect = 0;
-			for (var p of game.filterPlayer(p => p != player)) {
+			for (const p of game.filterPlayer(p => p != player)) {
 				if (p.isLinked()) {
 					effect += get.effect(p, { name: "shunshou" }, player, player);
 				}
@@ -7781,7 +7781,7 @@ const skills = {
 				intro: {
 					nocount: true,
 					content(content, player, skill) {
-						var str = "将弃牌阶段";
+						let str = "将弃牌阶段";
 						if (content === 0) {
 							str += "替换为摸牌阶段";
 						} else if (content === 1) {
@@ -8026,7 +8026,7 @@ const skills = {
 				})
 				.forResult();
 			if (result?.bool && result.links?.length) {
-				var name = player.name;
+				let name = player.name;
 				if (player.name2) {
 					if (!get.character(player.name).skills.includes(event.name)) {
 						if (get.character(player.name2).skills.includes(event.name)) {
@@ -8560,7 +8560,7 @@ const skills = {
 	jlsg_jijun: {
 		audio: "ext:极略/audio/skill:2",
 		onremove(player, skill) {
-			var cards = player.getExpansions(skill);
+			const cards = player.getExpansions(skill);
 			if (cards.length) {
 				player.loseToDiscardpile(cards);
 			}
@@ -8576,7 +8576,7 @@ const skills = {
 		complexCard: true,
 		filterCard(card, player) {
 			let suit = get.suit(card);
-			for (var i = 0; i < ui.selected.cards.length; i++) {
+			for (let i = 0; i < ui.selected.cards.length; i++) {
 				if (get.suit(ui.selected.cards[i]) == suit) {
 					return false;
 				}
@@ -8733,7 +8733,7 @@ const skills = {
 						if (event.filterCard(cardx, player, event)) {
 							list.push(["基本", "", "sha"]);
 						}
-						for (var j of lib.inpile_nature) {
+						for (const j of lib.inpile_nature) {
 							cardx = get.autoViewAs({ name: "sha", nature: j }, hs);
 							if (event.filterCard(cardx, player, event)) {
 								list.push(["基本", "", "sha", j]);
@@ -8751,15 +8751,15 @@ const skills = {
 				return _status.event.getParent().filterCard({ name: button.link[2] }, player, _status.event.getParent());
 			},
 			check(button) {
-				var player = _status.event.player;
-				var storage = player.getStorage("jlsg_jinzhi");
+				const player = _status.event.player;
+				const storage = player.getStorage("jlsg_jinzhi");
 				if (player.countCards("h", button.link[2]) > 0 && storage.length < player.countCards("h")) {
 					return 0;
 				}
 				if (["wugu", "zhulu_card"].includes(button.link[2])) {
 					return 0;
 				}
-				var effect = player.getUseValue({
+				let effect = player.getUseValue({
 					name: button.link[2],
 					nature: button.link[3],
 				});
@@ -9496,11 +9496,11 @@ const skills = {
 		usable: 1,
 		trigger: { global: "useCard2" },
 		filter(event, player) {
-			var type = get.type(event.card);
+			const type = get.type(event.card);
 			if (!["basic", "trick"].includes(type)) {
 				return false;
 			}
-			var info = get.info(event.card);
+			const info = get.info(event.card);
 			if (info.allowMultiple == false || info.notarget) {
 				return false;
 			}
@@ -11185,7 +11185,7 @@ const skills = {
 		prompt: "将【杀】/【闪】当作【闪】/【杀】使用或打出，然后获得对方的一张手牌",
 		viewAs(cards, player) {
 			if (cards.length) {
-				var name = false;
+				let name = false;
 				switch (get.name(cards[0], player)) {
 					case "sha":
 						name = "shan";
@@ -11202,8 +11202,8 @@ const skills = {
 		},
 		filterCard(card, player, event) {
 			event = event || _status.event;
-			var filter = event._backup.filterCard;
-			var name = get.name(card, player);
+			const filter = event._backup.filterCard;
+			const name = get.name(card, player);
 			if (name == "sha" && filter({ name: "shan", cards: [card] }, player, event)) {
 				return true;
 			}
@@ -11217,7 +11217,7 @@ const skills = {
 			respondSha: true,
 			respondShan: true,
 			skillTagFilter(player, tag) {
-				var name;
+				let name;
 				switch (tag) {
 					case "respondSha":
 						name = "shan";
@@ -11279,7 +11279,7 @@ const skills = {
 					return get.info("chongzhen").logTarget.apply(this, arguments);
 				},
 				prompt2(event, player) {
-					var target = get.info("chongzhen").logTarget(event, player);
+					const target = get.info("chongzhen").logTarget(event, player);
 					return "获得" + get.translation(target) + "的一张手牌";
 				},
 				check(event, player) {
@@ -11341,7 +11341,7 @@ const skills = {
 		position: "h",
 		filterCard: lib.filter.cardDiscardable,
 		check(card) {
-			var num = _status.event.player.isTurnedOver() ? 3 : 0;
+			const num = _status.event.player.isTurnedOver() ? 3 : 0;
 			return 6 + num - get.value(card);
 		},
 		filterTarget(card, player, target) {
@@ -11404,7 +11404,7 @@ const skills = {
 			order: 8,
 			result: {
 				target(player, target) {
-					var att = get.attitude(player, target);
+					const att = get.attitude(player, target);
 					if (att <= 0 && target.countCards("he") < 3) {
 						return 0;
 					}
@@ -11853,9 +11853,9 @@ const skills = {
 					return num / 2;
 				}
 				if (get.subtype(card) == "equip1" && !get.cardtag(card, "gifts")) {
-					var range0 = player.getAttackRange();
-					var range = 0;
-					var info = get.info(card);
+					const range0 = player.getAttackRange();
+					let range = 0;
+					const info = get.info(card);
 					if (info && info.distance && info.distance.attackFrom) {
 						range -= info.distance.attackFrom;
 					}
@@ -12756,16 +12756,16 @@ const skills = {
 				return false;
 			}
 			const list = player.getStorage("jlsg_huomo");
-			for (var name of lib.inpile) {
+			for (const name of lib.inpile) {
 				if (get.type(name) != "basic" || list.includes(name)) {
 					continue;
 				}
-				var card = { name: name, isCard: true };
+				const card = { name: name, isCard: true };
 				if (event.filterCard(card, player, event)) {
 					return true;
 				}
 				if (name == "sha") {
-					for (var nature of lib.inpile_nature) {
+					for (const nature of lib.inpile_nature) {
 						card.nature = nature;
 						if (event.filterCard(card, player, event)) {
 							return true;
@@ -12865,9 +12865,9 @@ const skills = {
 		},
 		ai: {
 			order() {
-				var player = _status.event.player;
-				var event = _status.event;
-				var list = player.getStorage("jlsg_huomo");
+				const player = _status.event.player;
+				const event = _status.event;
+				const list = player.getStorage("jlsg_huomo");
 				if (!list.includes("jiu") && event.filterCard({ name: "jiu" }, player, event) && get.effect(player, { name: "jiu" }) > 0) {
 					return 3.1;
 				}
@@ -12885,7 +12885,7 @@ const skills = {
 						return get.color(card) == "black";
 					}, "he")
 				) {
-					var list = player.getStorage("jlsg_huomo");
+					const list = player.getStorage("jlsg_huomo");
 					if (tag == "respondSha") {
 						if (arg != "use") {
 							return false;
@@ -14299,7 +14299,7 @@ const skills = {
 						if (!player.storage.jlsg_zhenge_effect) {
 							return;
 						}
-						var add = player.storage.jlsg_zhenge_effect.sha;
+						const add = player.storage.jlsg_zhenge_effect.sha;
 						if (card.name == "sha") {
 							return num + add;
 						}
@@ -14308,7 +14308,7 @@ const skills = {
 						if (!player.storage.jlsg_zhenge_effect) {
 							return;
 						}
-						var add = player.storage.jlsg_zhenge_effect.maxHandCards;
+						const add = player.storage.jlsg_zhenge_effect.maxHandCards;
 						return num + add;
 					},
 				},
@@ -16210,7 +16210,7 @@ const skills = {
 			}
 			const arg = [card, player, num];
 			skills.forEach(value => {
-				var mod = get.info(value).mod[name];
+				const mod = get.info(value).mod[name];
 				if (!mod) {
 					return;
 				}

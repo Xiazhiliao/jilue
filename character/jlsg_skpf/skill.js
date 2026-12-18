@@ -509,7 +509,7 @@ const skills = {
 			while (true) {
 				const judgeEvent = player
 					.judge(card => {
-						var evt = get.event().getParent("jlsg_sslh_luoshen");
+						const evt = get.event().getParent("jlsg_sslh_luoshen");
 						if (!evt) {
 							return 0;
 						}
@@ -827,7 +827,7 @@ const skills = {
 				intro: {
 					markcount: "expansion",
 					mark(dialog, storage, player) {
-						var cards = player.getExpansions("jlsg_spwq_wushuang");
+						const cards = player.getExpansions("jlsg_spwq_wushuang");
 						if (player.isUnderControl() || player == game.me) {
 							dialog.addAuto(cards);
 						} else {
@@ -850,9 +850,9 @@ const skills = {
 					if (!target) {
 						return;
 					}
-					var cards = player.getCards("h").slice(0);
-					var names = [];
-					for (var i of cards) {
+					const cards = player.getCards("h").slice(0);
+					const names = [];
+					for (const i of cards) {
 						names.add(i.name);
 					}
 					if (names.length < player.hp) {

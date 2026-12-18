@@ -3,7 +3,7 @@ export async function content(config, pack) {
 	console.time(_status.extension);
 	//版本检测 and 更新公告
 	if (pack.changelog) {
-		var testCode = `\
+		const testCode = `\
 				let a = 1;
 				const b = 1;
 				(() => a + b)();`;
@@ -27,7 +27,7 @@ export async function content(config, pack) {
 		});
 	}
 	if (!_status.evaluatingExtension) {
-		var callback = () => {
+		const callback = () => {
 			if (!game.getExtensionConfig(`极略`, "wrongExtensionNameAlert")) {
 				game.saveExtensionConfig("极略", "wrongExtensionNameAlert", true);
 				alert("万能导入/玄武版导入时需将拓展名设置为极略！你是不是设置错了？");
@@ -152,7 +152,7 @@ export async function content(config, pack) {
 
 	// 评级
 	if (lib.rank) {
-		var rank = {
+		const rank = {
 			s: ["jlsgsoul_diaochan", "jlsgsoul_guojia", "jlsgsoul_simahui", "jlsgsoul_simayi", "jlsgsoul_zhaoyun", "jlsgsoul_sunquan", "jlsgsr_huangyueying", "jlsgsoul_huangyueying", "jlsgsoul_sp_zhugeliang", "jlsgsk_caiwenji", "jlsgsoul_ganning", "jlsgsoul_sp_lvbu", "jlsgsoul_xiahoudun", "jlsgsk_xiahoushi", "jlsgsk_sundeng", "jlsgsk_wuxian", "jlsgsoul_xuzhu", "jlsgsoul_sp_ganning", "jlsgsk_hetaihou", "jlsgsoul_sp_diaochan", "jlsgsk_shamoke", "jlsgsk_zhaoyan", "jlsgsoul_sp_huangyueying", "jlsgsk_caoying", "jlsgsoul_caoren", "jlsgsoul_sp_simayi", "jlsgsk_nanhualaoxian", "jlsgsoul_caopi", "jlsgsk_wanniangongzhu"],
 			ap: ["jlsgsr_lvbu", "jlsgsoul_caocao", "jlsgsoul_dianwei", "jlsgsoul_jiaxu", "jlsgsoul_guanyu", "jlsgsoul_liubei", "jlsgsoul_zhugeliang", "jlsgsoul_lvmeng", "jlsgsoul_luxun", "jlsgsoul_sunshangxiang", "jlsgsoul_zhenji", "jlsgsoul_huanggai", "jlsgsr_zhenji", "jlsgsr_sunshangxiang", "jlsgsr_lvmeng", "jlsgsr_luxun", "jlsgsr_daqiao", "jlsgsk_dongzhuo", "jlsgsk_guonvwang", "jlsgsoul_zhangliao", "jlsgsk_xizhicai", "jlsgsk_xushi", "jlsgsk_caorui", "jlsgsk_sunxiu", "jlsgsk_zhangrang", "jlsgsk_xinxianying", "jlsgsoul_sp_zhangliao", "jlsgsk_liuyan", "jlsgsk_lvfan", "jlsgsoul_xiaoqiao", "jlsgsk_sslh_zhenji", "jlsgsk_zhongyao", "jlsgsk_huanghao", "jlsgsk_huaman", "jlsgsk_wangyuanji", "jlsgsk_zhangchangpu"],
 			a: ["jlsgsoul_zhouyu", "jlsgsoul_zuoci", "jlsgsr_simayi", "jlsgsr_guojia", "jlsgsr_diaochan", "jlsgsk_chengyu", "jlsgsk_yujin", "jlsgsk_simazhao", "jlsgsk_kuaiyue", "jlsgsk_zhangning", "jlsgsk_zhoutai", "jlsgsk_dongbai", "jlsgsk_liuchen", "jlsgsk_caoxiu", "jlsgsk_caojie", "jlsgsk_sunliang", "jlsgsk_yuji", "jlsgsk_sunru", "jlsgsoul_huangzhong", "jlsgsk_guohuanghou", "jlsgsk_chenqun", "jlsgsk_jiangwei", "jlsgsk_spwq_lvbu"],

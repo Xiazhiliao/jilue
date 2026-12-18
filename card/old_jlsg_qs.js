@@ -660,20 +660,20 @@ let old_jlsg_qs = {
 						if (target.hp == target.maxHp && target.hp == 1) {
 							return 0;
 						}
-						var nh = target.countCards("h");
-						var keep = false;
+						const nh = target.countCards("h");
+						let keep = false;
 						if (nh <= target.hp) {
 							keep = true;
 						} else if (nh == target.hp + 1 && target.hp >= 2 && target.countCards("h", "tao") <= 1) {
 							keep = true;
 						}
-						var mode = get.mode();
+						const mode = get.mode();
 						if (target.hp >= 2 && keep && target.hasFriend()) {
 							if (target.hp > 2) {
 								return 0;
 							}
 							if (target.hp == 2) {
-								for (var i = 0; i < game.players.length; i++) {
+								for (let i = 0; i < game.players.length; i++) {
 									if (target != game.players[i] && get.attitude(target, game.players[i]) >= 3) {
 										if (game.players[i].hp <= 1) {
 											return 0;
@@ -688,14 +688,14 @@ let old_jlsg_qs = {
 						if (target.hp < 0 && target != player && target.identity != "zhu") {
 							return 0;
 						}
-						var att = get.attitude(player, target);
+						const att = get.attitude(player, target);
 						if (att < 3 && att >= 0 && player != target) {
 							return 0;
 						}
-						var tri = _status.event.getTrigger();
+						const tri = _status.event.getTrigger();
 						if (mode == "identity" && player.identity == "fan" && target.identity == "fan") {
 							if (tri && tri.name == "dying" && tri.source && tri.source.identity == "fan" && tri.source != target) {
-								var num = 0;
+								let num = 0;
 								for (let aplayer of game.players) {
 									if (aplayer.identity == "fan") {
 										num += aplayer.countCards("h", "tao");
