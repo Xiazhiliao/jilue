@@ -358,7 +358,7 @@ export default {
 								...isUnderControl,
 								value(self, me) {
 									me = me || game.me;
-									var that = this._trueMe || this;
+									const that = this._trueMe || this;
 									if (that.isMad() || game.notMe) {
 										return false;
 									}

@@ -81,7 +81,7 @@ const skills = {
 						if (target.isTurnedOver()) {
 							return [0, 3];
 						}
-						var num = game.countPlayer(function (current) {
+						const num = game.countPlayer(function (current) {
 							if (current.countCards("he") && current != player && get.attitude(player, current) <= 0) {
 								return true;
 							}
@@ -175,7 +175,7 @@ const skills = {
 		filter: (event, player) => game.hasPlayer(current => current != player && current.countCards("e")),
 		filterTarget: (card, player, target) => target != player && target.countCards("e"),
 		async content(event, trigger, player) {
-			var num = event.target.countCards("e");
+			const num = event.target.countCards("e");
 			await event.target.chooseToDiscard(`${get.translation(player)}对你发动“虎缚”，请弃置${num}张牌`, true, [num, num], "he");
 		},
 		ai: {
@@ -562,8 +562,8 @@ const skills = {
 		mark: true,
 		marktext: "星",
 		intro: {
-			mark(dialog, content, player) {
-				var content = player.getExpansions("jlsg_qixing");
+			mark(dialog, storage, player) {
+				const content = player.getExpansions("jlsg_qixing");
 				if (content && content.length) {
 					if (player == game.me || player.isUnderControl()) {
 						dialog.add(content);
@@ -979,7 +979,7 @@ const skills = {
 							}
 							if (info.filter) {
 								try {
-									var bool = info.filter(evt, player);
+									const bool = info.filter(evt, player);
 									if (!bool) {
 										continue;
 									}
@@ -1544,9 +1544,9 @@ const skills = {
 					if (player.hp < 3 && player.countCards("he") < 4) {
 						return 1;
 					}
-					var cards = player.getCards("he");
-					var suits = [];
-					for (var i = 0; i < cards.length; i++) {
+					const cards = player.getCards("he");
+					const suits = [];
+					for (let i = 0; i < cards.length; i++) {
 						if (!suits.includes(get.suit(cards[i]))) {
 							suits.push(get.suit(cards[i]));
 						}
@@ -2663,7 +2663,7 @@ const skills = {
 			if (player.countCards("h")) {
 				return false;
 			}
-			var evt = event.getl(player);
+			const evt = event.getl(player);
 			return evt && evt.player == player && evt.hs && evt.hs.length > 0;
 		},
 		async cost(event, trigger, player) {
@@ -4153,7 +4153,7 @@ const skills = {
 				mark: true,
 				intro: {
 					content(storage, player, skill) {
-						var list = player.getSkills(null, false, false).filter(function (i) {
+						const list = player.getSkills(null, false, false).filter(function (i) {
 							return get.info(skill).skillBlocker(i, player);
 						});
 						if (list.length) {
@@ -4344,11 +4344,11 @@ const skills = {
 								break;
 							}
 						} else {
-							var targets = game.filterPlayer(function (current) {
+							const targets = game.filterPlayer(function (current) {
 								return current != player && current.getEquips(1).length > 0;
 							});
 							if (targets.length) {
-								var target = targets.randomGet();
+								const target = targets.randomGet();
 								await player.gain(target.getEquips(1)[0], target, "give", "bySelf");
 								bool = true;
 								break;
@@ -4371,8 +4371,8 @@ const skills = {
 					maixie_hp: true,
 					effect: {
 						target(card, player, target) {
-							var card1 = get.cardPile(i => get.subtype(i) == "equip1");
-							var card2 = game.filterPlayer(function (current) {
+							const card1 = get.cardPile(i => get.subtype(i) == "equip1");
+							const card2 = game.filterPlayer(function (current) {
 								return current != target && current.getEquips(1).length > 0;
 							});
 							if (!card1 && !card2.length) {
@@ -4933,7 +4933,7 @@ const skills = {
 			}
 			_status.jlsg_luocha_list = [];
 			_status.jlsg_luocha_list_hidden = [];
-			for (var c of characterList) {
+			for (const c of characterList) {
 				let list = (get.character(c).skills ?? []).filter(s => lib.skill[s] && lib.translate[s] && lib.translate[s + "_info"]);
 				_status.jlsg_luocha_list.addArray(list.filter(s => lib.skill[s].shaRelated));
 				_status.jlsg_luocha_list_hidden.addArray(list.filter(s => get.plainText(get.skillInfoTranslation(s, get.player())).includes("【杀】")));
@@ -5543,11 +5543,11 @@ const skills = {
 			if (!player.countMark("jlsg_jiyang")) {
 				return false;
 			}
-			var evt = event.getl(player);
+			const evt = event.getl(player);
 			if (!evt || !evt.cards2 || !evt.cards2.length) {
 				return false;
 			}
-			for (var i of evt.cards2) {
+			for (const i of evt.cards2) {
 				if (get.color(i, player) == "red") {
 					return true;
 				}
@@ -5559,8 +5559,8 @@ const skills = {
 				.chooseTarget(get.prompt("jlsg_jiyang"))
 				.set("prompt2", "令一名角色回复1点体力，若其未受伤则改为加1点体力上限。")
 				.set("ai", target => {
-					var player = get.player();
-					var eff = get.attitude(player, target);
+					const player = get.player();
+					let eff = get.attitude(player, target);
 					eff = 2 * Math.atan(eff);
 					if (!target.isHealthy()) {
 						eff = get.recoverEffect(target, player, player);
@@ -5625,11 +5625,11 @@ const skills = {
 			if (!player.countMark("jlsg_jiyin")) {
 				return false;
 			}
-			var evt = event.getl(player);
+			const evt = event.getl(player);
 			if (!evt || !evt.cards2 || !evt.cards2.length) {
 				return false;
 			}
-			for (var i of evt.cards2) {
+			for (const i of evt.cards2) {
 				if (get.color(i, player) == "black") {
 					return true;
 				}
@@ -5641,8 +5641,8 @@ const skills = {
 				.chooseTarget(get.prompt("jlsg_jiyin"))
 				.set("prompt2", "对一名角色造成1点雷电伤害，若其已受伤则改为减1点体力上限。")
 				.set("ai", target => {
-					var player = get.player();
-					var eff = get.attitude(player, target);
+					const player = get.player();
+					let eff = get.attitude(player, target);
 					eff = -2 * Math.atan(eff);
 					if (target.isHealthy()) {
 						eff = get.damageEffect(target, player, player, "thunder");
@@ -6320,7 +6320,7 @@ const skills = {
 				},
 				forced: true,
 				filter(event, player) {
-					var evt = event.getl(player);
+					const evt = event.getl(player);
 					return evt && evt.es && evt.es.some(c => get.subtype(c) == "equip2");
 				},
 				async content(event, trigger, player) {
@@ -6622,7 +6622,7 @@ const skills = {
 		},
 		mod: {
 			globalFrom(from, to, distance) {
-				var num =
+				const num =
 					distance +
 					from
 						.getExpansions("jlsg_jinlong")
@@ -6634,7 +6634,7 @@ const skills = {
 				return num;
 			},
 			globalTo(from, to, distance) {
-				var num =
+				const num =
 					distance +
 					to
 						.getExpansions("jlsg_jinlong")
@@ -6764,8 +6764,8 @@ const skills = {
 			if (card.name == "du") {
 				return 20;
 			}
-			var player = _status.event.player;
-			var nh = player.countCards("h");
+			const player = _status.event.player;
+			const nh = player.countCards("h");
 			if (!player.needsToDiscard()) {
 				return 20 - get.value(card);
 			}
@@ -6791,7 +6791,7 @@ const skills = {
 		marktext: "辎",
 		intro: {
 			mark(dialog, storage, player) {
-				var cards = player.getCards("s", function (card) {
+				const cards = player.getCards("s", function (card) {
 					return card.hasGaintag("jlsg_jinlong_muniu");
 				});
 				if (!cards.length) {
@@ -6809,7 +6809,7 @@ const skills = {
 				});
 			},
 			onunmark(storage, player) {
-				var cards = player.getCards("s", function (card) {
+				const cards = player.getCards("s", function (card) {
 					return card.hasGaintag("jlsg_jinlong_muniu");
 				});
 				if (cards.length) {
@@ -6877,7 +6877,7 @@ const skills = {
 		complexCard: true,
 		filterCard(card, player) {
 			let suit = get.suit(card);
-			for (var i = 0; i < ui.selected.cards.length; i++) {
+			for (let i = 0; i < ui.selected.cards.length; i++) {
 				if (get.suit(ui.selected.cards[i], player) == suit) {
 					return false;
 				}
@@ -7136,13 +7136,12 @@ const skills = {
 			await target.loseHp();
 			let skills = [];
 			let targetSkills = target.getSkills(null, false, false);
-			for (let pack in lib.characterPack) {
-				for (let c in lib.characterPack[pack]) {
-					if (get.character(c, 0) != target.sex) {
-						continue;
-					}
-					skills.addArray(get.character(c).skills.filter(s => targetSkills.includes(s)));
+			const skillsList = get.info("jlsg_xingwu").skills;
+			for (let sex in skillsList) {
+				if (sex !== target.sex) {
+					continue;
 				}
+				skills.addArray(skillsList[sex].filter(s => targetSkills.includes(s)));
 			}
 			let skill = skills.randomGet();
 			if (skill) {
@@ -8596,7 +8595,7 @@ const skills = {
 				},
 				mod: {
 					maxHandcard(player, num) {
-						var add = player.storage.jlsg_tiangong_handcard;
+						const add = player.storage.jlsg_tiangong_handcard;
 						if (typeof add == "number") {
 							return num + add;
 						}
@@ -8618,7 +8617,7 @@ const skills = {
 				},
 				mod: {
 					cardUsable(card, player, num) {
-						var add = player.storage.jlsg_tiangong_useSha;
+						const add = player.storage.jlsg_tiangong_useSha;
 						if (card.name == "sha") {
 							return num + add;
 						}
@@ -9285,7 +9284,7 @@ const skills = {
 						if (evt.getParent() != event) {
 							return false;
 						}
-						for (var i in evt.gaintag_map) {
+						for (const i in evt.gaintag_map) {
 							if (evt.gaintag_map[i].includes("jlsg_yingshi")) {
 								return true;
 							}
@@ -9328,7 +9327,7 @@ const skills = {
 			const storage = player.getStorage(event.skill, []);
 			if (event.triggername != "useCard") {
 				const vcards = [];
-				for (var name of lib.inpile) {
+				for (const name of lib.inpile) {
 					if (name == "wuxie") {
 						continue;
 					}
@@ -9345,11 +9344,11 @@ const skills = {
 				const result = await player
 					.chooseButton([`狼袭：请选择要标记的一张普通锦囊牌`, [vcards, "vcard"]], true)
 					.set("ai", button => {
-						var name = button.link[2];
+						const name = button.link[2];
 						if (get.tag(name, "damage")) {
 							return 1;
 						} else {
-							var cards = get.selectableButtons();
+							const cards = get.selectableButtons();
 							if (!cards.some(button => get.tag(button.link[2], "damage"))) {
 								return Math.random();
 							} else {
@@ -9436,7 +9435,7 @@ const skills = {
 		marktext: "隐",
 		intro: {
 			content(storage, player, skill) {
-				var str = `共有${player.countMark(skill)}个标记`;
+				let str = `共有${player.countMark(skill)}个标记`;
 				if (player == game.me || player.isUnderControl()) {
 					str += `<br>${get.info(skill).getInfo(player)}`;
 				}
@@ -9644,8 +9643,8 @@ const skills = {
 		marktext: "储",
 		intro: {
 			markcount: "expansion",
-			mark(dialog, content, player) {
-				var content = player.getExpansions("jlsg_chuyuan");
+			mark(dialog, storage, player) {
+				const content = player.getExpansions("jlsg_chuyuan");
 				if (content && content.length) {
 					if (player == game.me || player.isUnderControl()) {
 						dialog.addAuto(get.info("jlsg_chuyuan").prompt2(null, player));
@@ -9655,8 +9654,8 @@ const skills = {
 					}
 				}
 			},
-			content(content, player) {
-				var content = player.getExpansions("jlsg_chuyuan");
+			content(storage, player) {
+				const content = player.getExpansions("jlsg_chuyuan");
 				if (content && content.length) {
 					if (player == game.me || player.isUnderControl()) {
 						return `${get.info("jlsg_chuyuan").prompt2(null, player)}<br>${get.translation(content)}`;
@@ -9777,7 +9776,7 @@ const skills = {
 				await player.addSkills(["jlsg_jiquan"]);
 			}
 			const characters = get.info("jlsg_dengji").getCharacters();
-			var skills = [];
+			let skills = [];
 			for (const name of characters) {
 				if (!get.character(name)) {
 					continue;
@@ -9926,8 +9925,8 @@ const skills = {
 								if (target.hasJudge("lebu")) {
 									return 0;
 								}
-								var nh = target.countCards("h");
-								var np = player.countCards("h");
+								const nh = target.countCards("h");
+								const np = player.countCards("h");
 								if (player.hp == player.maxHp || player.countCards("h") <= 1) {
 									if (nh >= np - 1 && np <= player.hp && !target.hasSkill("haoshi")) {
 										return 0;
@@ -11347,18 +11346,18 @@ const skills = {
 		},
 		check(event, player) {
 			//@.修改
-			var key = lib.jlsg.debuffSkill.translate[event.name];
+			const key = lib.jlsg.debuffSkill.translate[event.name];
 			if (player.storage.jlsg_qianyuan[key] === false) {
 				return true;
 			}
-			var num1 = player.getHistory("useSkill", evt => {
+			const num1 = player.getHistory("useSkill", evt => {
 				if (evt.skill != "jlsg_qianyuan") {
 					return false;
 				}
 				return evt.event.jlsg_qianyuan;
 			}).length;
-			var num2 = game.countPlayer();
-			var num3 = 0;
+			const num2 = game.countPlayer();
+			let num3 = 0;
 			if (key == "damage") {
 				num3 = 3;
 			} else if (key == "loseHp") {

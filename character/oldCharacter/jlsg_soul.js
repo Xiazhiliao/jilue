@@ -765,9 +765,9 @@ export default {
 								if (player.countCards("h", "juedou") > 0) {
 									return 2;
 								}
-								var ph = player.getCards("h");
-								var num = 0;
-								for (var i = 0; i < ph.length; i++) {
+								const ph = player.getCards("h");
+								let num = 0;
+								for (let i = 0; i < ph.length; i++) {
 									if (get.tag(ph[i], "damage")) {
 										num++;
 									}
@@ -1132,7 +1132,7 @@ export default {
 					enable: "phaseUse",
 					position: "he",
 					filterCard(card) {
-						var suit = get.suit(card);
+						const suit = get.suit(card);
 						return !ui.selected.cards.map(card => get.suit(card)).includes(suit);
 					},
 					complexCard: true,
@@ -1347,11 +1347,11 @@ export default {
 						if (!player.countMark("jlsg_jiyang")) {
 							return false;
 						}
-						var evt = event.getl(player);
+						const evt = event.getl(player);
 						if (!evt || !evt.cards2 || !evt.cards2.length) {
 							return false;
 						}
-						for (var i of evt.cards2) {
+						for (const i of evt.cards2) {
 							if (get.color(i, player) == "red") {
 								return true;
 							}
@@ -1363,8 +1363,8 @@ export default {
 							.chooseTarget(get.prompt("jlsg_jiyang"))
 							.set("prompt2", "令一名角色回复1点体力，若其未受伤则改为加1点体力上限。")
 							.set("ai", target => {
-								var player = get.player();
-								var eff = get.attitude(player, target);
+								const player = get.player();
+								let eff = get.attitude(player, target);
 								eff = 2 * Math.atan(eff);
 								if (!target.isHealthy()) {
 									eff = get.recoverEffect(target, player, player);
@@ -1416,11 +1416,11 @@ export default {
 						if (!player.countMark("jlsg_jiyin")) {
 							return false;
 						}
-						var evt = event.getl(player);
+						const evt = event.getl(player);
 						if (!evt || !evt.cards2 || !evt.cards2.length) {
 							return false;
 						}
-						for (var i of evt.cards2) {
+						for (const i of evt.cards2) {
 							if (get.color(i, player) == "black") {
 								return true;
 							}
@@ -1432,8 +1432,8 @@ export default {
 							.chooseTarget(get.prompt("jlsg_jiyin"))
 							.set("prompt2", "对一名角色造成1点雷电伤害，若其已受伤则改为减1点体力上限。")
 							.set("ai", target => {
-								var player = get.player();
-								var eff = get.attitude(player, target);
+								const player = get.player();
+								let eff = get.attitude(player, target);
 								eff = -2 * Math.atan(eff);
 								if (target.isHealthy()) {
 									eff = get.damageEffect(target, player, player, "thunder");

@@ -1183,7 +1183,7 @@ const skills = {
 				.remove(player)
 				.filter(target => player.canUse(get.autoViewAs({ name: "sha" }, []), target, false));
 			let att = 0;
-			for (var i = 0; i < targets.length; i++) {
+			for (let i = 0; i < targets.length; i++) {
 				att += get.effect(targets[i], get.autoViewAs({ name: "sha" }, []), player, player);
 			}
 			return att > 1;

@@ -4652,7 +4652,7 @@ const skills = {
 		intro: {
 			content(storage, player) {
 				let bool = player.getStorage("jlsg_weiwo", false) ? player.countCards("h") : !player.countCards("h");
-				var str = "";
+				let str = "";
 				if (!bool) {
 					str += "防止属性伤害";
 				} else {
@@ -4885,7 +4885,7 @@ const skills = {
 					return get.suit(card) == "diamond";
 				},
 				check(card) {
-					var player = _status.currentPhase;
+					const player = _status.currentPhase;
 					if (player.countCards("h") > player.hp) {
 						return 6 - get.value(card);
 					}

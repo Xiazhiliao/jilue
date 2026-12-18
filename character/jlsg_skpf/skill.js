@@ -509,7 +509,7 @@ const skills = {
 			while (true) {
 				const judgeEvent = player
 					.judge(card => {
-						var evt = get.event().getParent("jlsg_sslh_luoshen");
+						const evt = get.event().getParent("jlsg_sslh_luoshen");
 						if (!evt) {
 							return 0;
 						}
@@ -827,7 +827,7 @@ const skills = {
 				intro: {
 					markcount: "expansion",
 					mark(dialog, storage, player) {
-						var cards = player.getExpansions("jlsg_spwq_wushuang");
+						const cards = player.getExpansions("jlsg_spwq_wushuang");
 						if (player.isUnderControl() || player == game.me) {
 							dialog.addAuto(cards);
 						} else {
@@ -850,9 +850,9 @@ const skills = {
 					if (!target) {
 						return;
 					}
-					var cards = player.getCards("h").slice(0);
-					var names = [];
-					for (var i of cards) {
+					const cards = player.getCards("h").slice(0);
+					const names = [];
+					for (const i of cards) {
 						names.add(i.name);
 					}
 					if (names.length < player.hp) {
@@ -1661,8 +1661,7 @@ const skills = {
 			}
 		},
 		get characterInfo() {
-			const result = game
-				.initCharacterList(true)
+			const result = lib.jlsg.characterList
 				.filter(name => get.character(name, 1) == "shu")
 				.reduce((list, name) => {
 					const skills = get.character(name).skills;
@@ -1683,7 +1682,9 @@ const skills = {
 					} = event,
 					map = {},
 					characterInfo = get.info(event.name).characterInfo;
-				const characterList = Object.keys(characterInfo).randomSort();
+				const characterList = Object.keys(characterInfo)
+					.filter(name => !game.hasPlayer(current => get.nameList(current).includes(name)))
+					.randomSort();
 				for (let name of characterList) {
 					const skills = characterInfo[name].filter(skill => !lib.jlsg.skillDisabled(skill, target));
 					if (skills.length) {
