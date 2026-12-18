@@ -18222,6 +18222,7 @@ const skills = {
 			if (!choice) {
 				delete phaseUse["jlsg_zhuren"].record;
 				delete phaseUse["jlsg_zhuren"].vcard;
+				delete phaseUse["jlsg_zhuren"].num;
 				delete event.getParent().result;
 				event.getParent().goto(0);
 			} else {
@@ -18609,9 +18610,10 @@ const skills = {
 					getIndex: true,
 					async content(event, trigger, player) {
 						const { checkEffect, createSkill, syncRecord } = get.info("jlsg_zhuren");
-						// 描述为随机获得一项“断玉”强化，因此从断玉（duanyu）分支中抽取
+						// 此效果描述为“随机获得一项断玉强化”，必须硬编码从断玉（duanyu）分支抽取：
+						// 因为本技能自身的 jlsg_zhuren_type 是 fuling，不能沿用自身类型。
 						const type = "duanyu";
-						const result = checkEffect(event.indexedData, type, "断玉");
+						const result = checkEffect(event.indexedData, type);
 						const list = Object.keys(result);
 						if (list.length) {
 							const num = list[Math.floor(event.getRand() * list.length)];
@@ -18906,7 +18908,10 @@ const skills = {
 						return 1;
 					}
 					return game.filterPlayer2(current => {
-						const evt = event.getl(current);
+						const evt = event.getl?.(current);
+						if (!evt?.es) {
+							return false;
+						}
 						const lostCards = [];
 						evt.es.forEach(card => {
 							const vcard = evt.vcard_map.get(card);
