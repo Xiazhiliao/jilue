@@ -1650,7 +1650,7 @@ const skills = {
 			const result = await player
 				.chooseCardTarget({
 					prompt: get.prompt(event.name),
-					prompt2: `弃置${get.cnNumber(cnt)}张牌并对一名角色造成${get.cnNumber(trigger.num)}点火焰伤害`,
+					prompt2: `弃置${get.cnNumber(cnt)}张牌并对一名角色造成${get.cnNumber(cnt)}点火焰伤害`,
 					position: "he",
 					selectCard: [cnt, cnt],
 					filterCard: lib.filter.cardDiscardable,
@@ -1676,7 +1676,7 @@ const skills = {
 			if (result?.bool && result.cards?.length && result.targets?.length) {
 				await player.discard(result.cards);
 				player.line(result.targets[0], "red");
-				await result.targets[0].damage({ num: trigger.num, nature: "fire" });
+				await result.targets[0].damage({ num: cnt, nature: "fire" });
 			}
 		},
 		ai: {
@@ -2505,7 +2505,8 @@ const skills = {
 				return;
 			}
 			if (player == trigger.player) {
-				trigger.num += game.countPlayer(current => current.hasMark("jlsg_nizhan"));
+				// 描述为“摸牌数+1”的固定值，而非按持有「逆」的角色人数增加
+				trigger.num += 1;
 			}
 			if (trigger.player.countMark("jlsg_nizhan") >= 2) {
 				trigger.num--;
@@ -5466,7 +5467,7 @@ const skills = {
 			const skillx = get.info(skill).getCurrentSkill(player);
 			player.removeStorage(skill);
 			if (player.hasSkill(skillx, null, false, false)) {
-				player.removeSkills(skillsx);
+				player.removeSkills(skillx);
 			}
 		},
 		audio: "ext:极略/audio/skill:2",
@@ -7044,7 +7045,7 @@ const skills = {
 			if (event.targets) {
 				trigger.player.line(event.targets[0]);
 				trigger.player.removeMark("jlsg_xingwu", 1);
-				removeSkill(trigger.player);
+				await removeSkill(trigger.player);
 				game.broadcastAll(
 					(player, target) => {
 						let id = target.playerid;
@@ -7157,12 +7158,14 @@ const skills = {
 					player: "enterGame",
 				},
 				getIndex(event, player) {
-					const array = new Array(player.maxHp + 1).fill(player.maxHp + 1).map((v, i) => v - i);
+					// X 为体力（非体力上限）；保底为 1，避免体力非正时 new Array 抛出异常
+					const hp = Math.max(1, player.hp);
+					const array = new Array(hp + 1).fill(hp + 1).map((v, i) => v - i);
 					return array;
 				},
 				prompt(event, player, name, num) {
 					let prompt = `是否发动<span class="yellowtext">星舞</span>？`;
-					if (num <= player.maxHp) {
+					if (num <= Math.max(1, player.hp)) {
 						prompt += `（可重复${num}次）`;
 					}
 					return prompt;
@@ -9852,9 +9855,8 @@ const skills = {
 				if (!valid0 && !valid1) {
 					continue;
 				}
-				if (!valid0) {
-					index = 1;
-				} else if (!valid1) {
+				// 描述允许目标选择“交牌”，牌数不足时改为不交；不应因其牌不足就强制交出技能
+				if (!valid1) {
 					index = 0;
 				} else {
 					({ index } = await target
@@ -9864,7 +9866,9 @@ const skills = {
 				}
 				switch (index) {
 					case 0:
-						await target.chooseToGive(player, cnt, "he", true);
+						if (valid0) {
+							await target.chooseToGive(player, cnt, "he", true);
+						}
 						break;
 					case 1: {
 						let skills = target.getSkills(null, false, false).map(s => [s, get.translation(s)]);
@@ -9970,7 +9974,8 @@ const skills = {
 					} else {
 						await player.give(event.cards, target);
 					}
-					if (player.isIn() && target.isIn() && !player.hasAllHistory("useSkill", e => e.sourceSkill == "jlsg_renzheng" && e.targets?.includes(target))) {
+					// 使用次数统计在 content 执行前已入栈，故本次发动也会计入；首次成为目标时计数恰为1
+					if (player.isIn() && target.isIn() && player.countAllHistory("useSkill", e => e.sourceSkill == "jlsg_renzheng" && e.targets?.includes(target)) <= 1) {
 						let result = await player.chooseBool(`是否令你与${get.translation(target)}各增加1点体力上限并回复1点体力？`, get.attitude(player, target) > 0 || player.hp < target.hp).forResult();
 						if (result.bool) {
 							player.gainMaxHp();
@@ -11491,6 +11496,8 @@ const skills = {
 					continue;
 				}
 				let number = list.length;
+				// 化龙弃置标记后须同步复位记录状态，否则该负面效果永久被视为“已记录”，潜渊无法再获得新标记
+				player.storage.jlsg_qianyuan[key] = false;
 				player.storage.jlsg_qianyuan.record[key] = false;
 				player.markSkill("jlsg_qianyuan");
 				if (!target.isIn()) {
@@ -14367,8 +14374,16 @@ const skills = {
 		get trigger() {
 			return lib.jlsg.debuffSkill.trigger;
 		},
-		filter(event) {
+		filter(event, player) {
 			if (event.name === "loseHp" && event.getParent().name === "jlsg_zhanhun") {
+				return false;
+			}
+			// 描述限定“其他角色施加的负面效果前”，参照同包玲珑排除自身来源
+			if (event.name == "damage") {
+				if (!event.source || event.source == player) {
+					return false;
+				}
+			} else if (event.getParent()?.player == player) {
 				return false;
 			}
 			return lib.jlsg.debuffSkill.filter.apply(this, arguments);
