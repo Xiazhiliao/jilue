@@ -7136,13 +7136,12 @@ const skills = {
 			await target.loseHp();
 			let skills = [];
 			let targetSkills = target.getSkills(null, false, false);
-			for (let pack in lib.characterPack) {
-				for (let c in lib.characterPack[pack]) {
-					if (get.character(c, 0) != target.sex) {
-						continue;
-					}
-					skills.addArray(get.character(c).skills.filter(s => targetSkills.includes(s)));
+			const skillsList = get.info("jlsg_xingwu").skills;
+			for (let sex in skillsList) {
+				if (sex !== target.sex) {
+					continue;
 				}
+				skills.addArray(skillsList[sex].filter(s => targetSkills.includes(s)));
 			}
 			let skill = skills.randomGet();
 			if (skill) {

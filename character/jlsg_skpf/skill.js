@@ -1661,8 +1661,7 @@ const skills = {
 			}
 		},
 		get characterInfo() {
-			const result = game
-				.initCharacterList(true)
+			const result = lib.jlsg.characterList
 				.filter(name => get.character(name, 1) == "shu")
 				.reduce((list, name) => {
 					const skills = get.character(name).skills;
@@ -1683,7 +1682,9 @@ const skills = {
 					} = event,
 					map = {},
 					characterInfo = get.info(event.name).characterInfo;
-				const characterList = Object.keys(characterInfo).randomSort();
+				const characterList = Object.keys(characterInfo)
+					.filter(name => !game.hasPlayer(current => get.nameList(current).includes(name)))
+					.randomSort();
 				for (let name of characterList) {
 					const skills = characterInfo[name].filter(skill => !lib.jlsg.skillDisabled(skill, target));
 					if (skills.length) {
