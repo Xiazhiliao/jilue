@@ -17874,14 +17874,17 @@ const skills = {
 			return 1;
 		},
 		filterTarget(event, player, target) {
-			return target != player && target.canEquip(ui.selected.cards[0], true);
+			const card = ui.selected.cards[0];
+			return !!card && target != player && target.canEquip(card, true);
 		},
 		prepare: "give",
 		discard: false,
 		lose: false,
 		async content(event, trigger, player) {
 			await event.target.equip(event.cards[0]);
-			await player.draw(2);
+			if (player.isIn()) {
+				await player.draw(2);
+			}
 		},
 		ai: {
 			expose: 0.2,
@@ -18008,8 +18011,11 @@ const skills = {
 					}
 					if (cardInfo.jlsg_zhuren_cardPrompt) {
 						str += cardInfo.jlsg_zhuren_cardPrompt(card, player);
-					} else if (lib.translate[card.name + "_info"]) {
-						str += lib.translate[card.name + "_info"];
+					} else {
+						const name = card?.name ?? cardInfo?.name;
+						if (name && lib.translate[name + "_info"]) {
+							str += lib.translate[name + "_info"];
+						}
 					}
 					if (card) {
 						let vcard = card;
@@ -18103,7 +18109,7 @@ const skills = {
 			return skillName;
 		},
 		//录像
-		vidoe(player, [info]) {
+		video(player, [info]) {
 			if (typeof info === "boolean") {
 				lib.skill.jlsg_zhuren.initCardPrompt(info);
 			} else {
@@ -18150,16 +18156,11 @@ const skills = {
 					phaseUse["jlsg_zhuren"].record[type] ??= {};
 					const result = checkEffect(vcard, type);
 					const list1 = Object.keys(result);
-					let cnt = 0;
-					while (cnt++ < 3) {
+					for (let cnt = 0; cnt < 3 && list1.length; cnt++) {
 						num++;
-						let numx = list1[Math.floor(event.getRand(num) * list1.length)];
-						if (numx) {
-							list1.remove(numx);
-							phaseUse["jlsg_zhuren"].record[type][numx] = result[numx];
-						} else {
-							cnt--;
-						}
+						const numx = list1[Math.floor(event.getRand(num) * list1.length)];
+						list1.remove(numx);
+						phaseUse["jlsg_zhuren"].record[type][numx] = result[numx];
 					}
 				}
 			}
@@ -18171,6 +18172,7 @@ const skills = {
 			};
 			let choice, result;
 			while (true) {
+				choice = null;
 				result = await player
 					.chooseButton({
 						createDialog: ["铸刃：请选择强化分支", [Object.entries(map), "textbutton"]],
@@ -18218,6 +18220,9 @@ const skills = {
 				}
 			}
 			if (!choice) {
+				delete phaseUse["jlsg_zhuren"].record;
+				delete phaseUse["jlsg_zhuren"].vcard;
+				delete phaseUse["jlsg_zhuren"].num;
 				delete event.getParent().result;
 				event.getParent().goto(0);
 			} else {
@@ -18263,7 +18268,7 @@ const skills = {
 				if (description.match(/\d+/g)) {
 					continue;
 				} else if (description.includes("强化")) {
-					if (typeof ignore === "string" && description.indexOf(ignore) > -1) {
+					if (record?.[subtype] || (typeof ignore === "string" && description.indexOf(ignore) > -1)) {
 						delete result[subtype];
 					}
 					continue;
@@ -18354,7 +18359,7 @@ const skills = {
 							range = get.select(range);
 							if (card.name == "sha" && range[1] > 0) {
 								const storage = get.info("jlsg_zhuren").getInfo(player);
-								range[1] += storage["duanyu"]?.["2"];
+								range[1] += storage["duanyu"]?.["2"] ?? 0;
 							}
 						},
 					},
@@ -18394,12 +18399,12 @@ const skills = {
 					mod: {
 						attackRange(player, num) {
 							const storage = get.info("jlsg_zhuren").getInfo(player);
-							return num + storage["duanyu"]?.["4"];
+							return num + (storage["duanyu"]?.["4"] ?? 0);
 						},
 						cardUsable(card, player, num) {
 							if (card.name == "sha") {
 								const storage = get.info("jlsg_zhuren").getInfo(player);
-								return num + storage["duanyu"]?.["4"];
+								return num + (storage["duanyu"]?.["4"] ?? 0);
 							}
 						},
 					},
@@ -18444,11 +18449,8 @@ const skills = {
 							if (arg?.card?.name != "sha") {
 								return false;
 							}
-							if (arg?.card?.name != "sha") {
-								return false;
-							}
 							const storage = get.info("jlsg_zhuren").getInfo(player);
-							return storage["duanyu"]?.["6"];
+							return (storage["duanyu"]?.["6"] ?? 0) > 0;
 						},
 					},
 					ai_check(player, viewer) {
@@ -18465,8 +18467,8 @@ const skills = {
 					async content(event, trigger, player) {
 						const { jlsg_zhuren_type, jlsg_zhuren_subtype } = get.info(event.name);
 						let num = event.indexedData.storage.jlsg_zhuren[jlsg_zhuren_type][jlsg_zhuren_subtype];
-						game.log(player, "视为使用", num, "张雷【杀】");
-						while (num-- > 0) {
+						game.log(player, "视为使用", num, "张【杀】");
+						while (num-- > 0 && player.isIn()) {
 							if (player.hasUseTarget("sha", true, false)) {
 								await player.chooseUseTarget("sha", true, false);
 							}
@@ -18541,26 +18543,32 @@ const skills = {
 										global: ["equipAfter", "addJudgeAfter", "gainAfter", "loseAsyncAfter", "addToExpansionAfter"],
 									})
 									.filter((evt, player) => {
-										const getl = evt.getl(player);
+										const getl = evt.getl?.(player);
+										if (!getl?.es) {
+											return false;
+										}
 										for (const card of getl.es) {
 											const Vcard = getl.vcard_map.get(card);
 											if (Vcard?.name && Vcard.vcardID === vcard.vcardID) {
-												return Vcard.storage.jlsg_zhuren[jlsg_zhuren_type][jlsg_zhuren_subtype] > 0;
+												return (Vcard.storage?.jlsg_zhuren?.[jlsg_zhuren_type]?.[jlsg_zhuren_subtype] || 0) > 0;
 											}
 										}
 										return false;
 									})
 									.then(async (_, trigger, player) => {
 										game.log(event.indexedData, "的附魔效果触发了");
-										let getl = trigger.getl(player),
-											num = 0;
+										const getl = trigger.getl?.(player);
+										if (!getl?.es) {
+											return;
+										}
+										let num = 0;
 										for (const card of getl.es) {
 											const Vcard = getl.vcard_map.get(card);
 											if (Vcard?.name && Vcard.vcardID == vcard.vcardID) {
 												num += Vcard.storage?.jlsg_zhuren?.[jlsg_zhuren_type]?.[jlsg_zhuren_subtype] || 0;
 											}
 										}
-										if (num > 0) {
+										if (num > 0 && player.isIn()) {
 											await player.gainMaxHp(num);
 											await player.recover(num);
 										}
@@ -18601,20 +18609,22 @@ const skills = {
 					trigger: { player: ["phaseZhunbeiBegin", "phaseJieshuBegin"] },
 					getIndex: true,
 					async content(event, trigger, player) {
-						const { jlsg_zhuren_type, jlsg_zhuren_subtype } = get.info(event.name);
 						const { checkEffect, createSkill, syncRecord } = get.info("jlsg_zhuren");
-						const result = checkEffect(event.indexedData, jlsg_zhuren_type, "断玉");
+						// 此效果描述为“随机获得一项断玉强化”，必须硬编码从断玉（duanyu）分支抽取：
+						// 因为本技能自身的 jlsg_zhuren_type 是 fuling，不能沿用自身类型。
+						const type = "duanyu";
+						const result = checkEffect(event.indexedData, type);
 						const list = Object.keys(result);
 						if (list.length) {
 							const num = list[Math.floor(event.getRand() * list.length)];
 							const info = result[num];
 							game.log(event.indexedData, "获得", `#y断玉`, "效果为：", `#r${info.description}`);
-							info.type = jlsg_zhuren_type;
+							info.type = type;
 							info.subtype = String(num);
 							const skillName = createSkill(info);
 							game.addVideo("skill", player, ["jlsg_zhuren", [info]]);
 							game.broadcast(createSkill, info);
-							syncRecord(event.indexedData, skillName, jlsg_zhuren_type, info.subtype);
+							syncRecord(event.indexedData, skillName, type, info.subtype);
 							player.addEquipTrigger(event.indexedData);
 						}
 					},
@@ -18682,8 +18692,12 @@ const skills = {
 						if (trigger.name == "equip") {
 							game.log(event.indexedData, "的附魔效果触发了");
 							const num = vcard.storage.jlsg_zhuren[jlsg_zhuren_type][jlsg_zhuren_subtype];
-							await player.loseHp(num);
-							await player.loseMaxHp(num);
+							if (player.isIn()) {
+								await player.loseHp(num);
+							}
+							if (player.isIn()) {
+								await player.loseMaxHp(num);
+							}
 						} else {
 							if (vcard.cards?.length) {
 								player
@@ -18692,7 +18706,10 @@ const skills = {
 										global: ["equipAfter", "addJudgeAfter", "gainAfter", "loseAsyncAfter", "addToExpansionAfter"],
 									})
 									.filter((evt, player) => {
-										const getl = evt.getl(player);
+										const getl = evt.getl?.(player);
+										if (!getl?.es) {
+											return false;
+										}
 										for (const card of getl.es) {
 											const loseVcard = getl.vcard_map.get(card);
 											if (loseVcard?.name && loseVcard.vcardID == vcard.vcardID) {
@@ -18703,8 +18720,11 @@ const skills = {
 									})
 									.then(async (_, trigger, player) => {
 										game.log(event.indexedData, "的附魔效果触发了");
-										let getl = trigger.getl(player),
-											num = 0;
+										const getl = trigger.getl?.(player);
+										if (!getl?.es) {
+											return;
+										}
+										let num = 0;
 										for (const card of getl.es) {
 											const Vcard = getl.vcard_map.get(card);
 											if (Vcard?.name && Vcard.vcardID == vcard.vcardID) {
@@ -18712,8 +18732,12 @@ const skills = {
 											}
 										}
 										if (num > 0) {
-											await player.loseHp(num);
-											await player.loseMaxHp(num);
+											if (player.isIn()) {
+												await player.loseHp(num);
+											}
+											if (player.isIn()) {
+												await player.loseMaxHp(num);
+											}
 										}
 									});
 							}
@@ -18770,7 +18794,7 @@ const skills = {
 									return false;
 								}
 								const storage = get.info("jlsg_zhuren").getInfo(player);
-								return [1, -storage["shizhu"]?.["3"] || 0];
+								return [1, -(storage["shizhu"]?.["3"] || 0)];
 							},
 						},
 					},
@@ -18783,11 +18807,11 @@ const skills = {
 					mod: {
 						attackRange(player, num) {
 							const storage = get.info("jlsg_zhuren").getInfo(player);
-							return num + storage["shizhu"]?.["4"];
+							return num + (storage["shizhu"]?.["4"] ?? 0);
 						},
 						maxHandcard(player, num) {
 							const storage = get.info("jlsg_zhuren").getInfo(player);
-							return num - storage["shizhu"]?.["4"];
+							return num - (storage["shizhu"]?.["4"] ?? 0);
 						},
 					},
 					ai_check(player, viewer) {
@@ -18800,22 +18824,21 @@ const skills = {
 					getIndex: true,
 					filter(event, player, triggername, card) {
 						const skills = player.getSkills(null, false, false).filter(skill => {
-							let info = get.info(skill);
-							if (!info || info.charlotte) {
+							const info = get.info(skill);
+							if (!info || info.charlotte || lib.filter.skillDisabled(skill)) {
 								return false;
 							}
-							return lib.translate[skill] && !get.plainText(get.skillInfoTranslation(skill, player)).includes("【杀】");
+							return !get.plainText(get.skillInfoTranslation(skill, player)).includes("【杀】");
 						});
-						return skills.length;
+						return skills.length > 0;
 					},
 					async content(event, trigger, player) {
-						const { jlsg_zhuren_type, jlsg_zhuren_subtype } = get.info(event.name);
 						const skills = player.getSkills(null, false, false).filter(skill => {
-							let info = get.info(skill);
-							if (!info || info.charlotte) {
+							const info = get.info(skill);
+							if (!info || info.charlotte || lib.filter.skillDisabled(skill)) {
 								return false;
 							}
-							return lib.translate[skill] && !get.plainText(get.skillInfoTranslation(skill, player)).includes("【杀】");
+							return !get.plainText(get.skillInfoTranslation(skill, player)).includes("【杀】");
 						});
 						if (!skills.length) {
 							return;
@@ -18823,7 +18846,7 @@ const skills = {
 						if (!_status.jlsg_luocha_list_hidden?.length) {
 							get.info("jlsg_luocha").initList();
 						}
-						let shaRelatedList = _status.jlsg_luocha_list_hidden.filter(skill => !player.hasSkill(skill, null, false, false));
+						const shaRelatedList = _status.jlsg_luocha_list_hidden.filter(skill => !lib.jlsg.skillDisabled(skill, player));
 						if (!shaRelatedList.length) {
 							game.log("没有与“杀”有关的技能了");
 							return;
@@ -18885,7 +18908,10 @@ const skills = {
 						return 1;
 					}
 					return game.filterPlayer2(current => {
-						const evt = event.getl(current);
+						const evt = event.getl?.(current);
+						if (!evt?.es) {
+							return false;
+						}
 						const lostCards = [];
 						evt.es.forEach(card => {
 							const vcard = evt.vcard_map.get(card);
@@ -18910,15 +18936,17 @@ const skills = {
 				mod: {
 					aiValue(player, card, num) {
 						const storage = card?.storage?.jlsg_zhuren || {};
-						let list = { duanyu: 0, fuling: 0, shizhu: 0 };
-						for (let i in list) {
-							for (let j in storage) {
-								if (j == i) {
-									list[i] += storage[j];
-								}
+						const list = { duanyu: 0, fuling: 0, shizhu: 0 };
+						for (const type in list) {
+							const typeStorage = storage[type];
+							if (!typeStorage) {
+								continue;
+							}
+							for (const subtype in typeStorage) {
+								list[type] += typeStorage[subtype] || 0;
 							}
 						}
-						let numx = list["duanyu"] + list["fuling"] - list["shizhu"];
+						const numx = list.duanyu + list.fuling - list.shizhu;
 						return num + numx;
 					},
 					aiUseful(player, card, num) {
