@@ -14010,7 +14010,7 @@ const skills = {
 			const targetsx = list.next.reverse().concat(list.previous);
 			let str = "";
 			if (targetsx.filter(i => i && i != player).unique().length) {
-				str = `令一名与${get.translation(target)}相邻且不为你的其他角色B且可以再指定一名与角色B相邻且不为你和${get.translation(target)}的角色也成此【杀】的目标，然后`;
+				str = `令至多两名其他角色也成为此【杀】的目标，连同${get.translation(target)}在内的这些目标座次须连续且其中不能有你，然后`;
 			}
 			str += "令此【杀】无视防具、不计入次数限制，且造成的伤害改为目标角色一半的体力值（向上取整），此【杀】结算后，你摸此【杀】造成伤害总数的牌";
 			event.result = await player
