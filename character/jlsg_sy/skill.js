@@ -536,7 +536,7 @@ const skills = {
 				if (evtx.name != "damage") {
 					return false;
 				}
-				return evtx.getParent() === "shandian" || evtx.card?.name === "shandian";
+				return evtx.getParent()?.name === "shandian" || evtx.card?.name === "shandian";
 			}).length;
 			return cnt != 0 || player.isDamaged();
 		},
@@ -1909,7 +1909,7 @@ const skills = {
 		logTarget: "player",
 		forced: true,
 		async content(event, trigger, player) {
-			await player.gain({ cards: trigger.player.getGainableCards(player, "he"), animate: "give" });
+			await player.gain({ cards: trigger.player.getGainableCards(player, "h"), animate: "give" });
 			const skills = trigger.player.getSkills(null, false, false).filter(function (i) {
 				const info = get.info(i);
 				return info && !info.charlotte;
@@ -2780,10 +2780,16 @@ const skills = {
 					return list;
 				}, []),
 				skills = player.getSkills(null, false, false);
-			return equipSkills.concat(skills).filter(skill => {
+			// 描述要求“非锁定技和装备技能”均失效：装备技能不受锁定过滤，普通技能仍排除锁定技
+			const validEquipSkills = equipSkills.filter(skill => {
+				const info = get.info(skill);
+				return info && !info.charlotte && !info.persevereSkill;
+			});
+			const validSkills = skills.filter(skill => {
 				let info = get.info(skill);
 				return info && !get.is.locked(skill, player) && !info.charlotte && !info.persevereSkill;
 			});
+			return validEquipSkills.concat(validSkills);
 		},
 		group: ["jlsgsy_moshou_1", "jlsgsy_moshou_3"],
 		subSkill: {
@@ -3678,7 +3684,7 @@ const skills = {
 					} else {
 						const skills = target.getSkills(null, false, false).randomGets(trigger.num);
 						if (!skills.length) {
-							return;
+							continue;
 						}
 						const args = get.copy(trigger.args);
 						if (trigger.type == "tempBanSkill") {
@@ -3854,6 +3860,7 @@ const skills = {
 				})
 				.forResult();
 			const target = event.targets[0];
+			const color = links[0] == "red" ? "red" : "black";
 			if (links[0] == "red") {
 				await target.loseHp();
 				if (target.isIn()) {
@@ -3864,7 +3871,7 @@ const skills = {
 				await target.loseMaxHp();
 			}
 			if (target.isIn()) {
-				let card = target.getCards("he", card => get.color(card) == "black").randomGet();
+				let card = target.getCards("he", card => get.color(card) == color).randomGet();
 				if (card) {
 					await player.gain(card, "gain2");
 				}
