@@ -112,7 +112,7 @@ const skills = {
 				trigger: {
 					player: ["drawBefore", "recoverBefore", "gainMaxHpBefore", "phaseBefore", "changeSkillsBefore"],
 				},
-				fiter(event, player) {
+				filter(event, player) {
 					const [target, num = 0] = player.getStorage("jlsg_beizhu_buff");
 					if (!target?.isIn() || num <= 0) {
 						return false;
@@ -5834,7 +5834,7 @@ const skills = {
 		enable: "phaseUse",
 		filter(event, player) {
 			return game.hasPlayer(current => {
-				return current != player && (!current.hasCards("e") || !current.hasCards("j"));
+				return current != player && (!current.hasCards("e") || current.hasCards("j"));
 			});
 		},
 		filterTarget(card, player, target) {
@@ -5919,11 +5919,11 @@ const skills = {
 									await player.draw({ num: 1 });
 								} else if (event.judgeResult.color == "black") {
 									await player.loseHp(1);
-									await player.gain({
-										cards: [event.getParent().gaincard],
-										animate: "gain2",
-									});
 								}
+								await player.gain({
+									cards: [event.getParent().gaincard],
+									animate: "gain2",
+								});
 							},
 							gaincard: card,
 						});
@@ -6013,7 +6013,8 @@ const skills = {
 				.getDiscardableCards(player, "h")
 				.map(card => get.suit(card))
 				.unique();
-			return suits.length >= player.getHp();
+			// X 为体力值且至多为4；花色最多4种，体力≥5时须按封顶后的 X 判定
+			return suits.length >= Math.min(4, player.getHp());
 		},
 		selectCard() {
 			return Math.min(4, get.player().getHp());
@@ -6220,7 +6221,7 @@ const skills = {
 						return false;
 					}
 					let info = get.info(skill);
-					return !info.zhuSkill && !info.hiddenSkill && !info.hiddenSkill && !info.dutySkill;
+					return !info.zhuSkill && !info.limited && !info.juexingji && !info.hiddenSkill && !info.dutySkill;
 				});
 				if (skills.length) {
 					map[name] = skills;
@@ -6878,10 +6879,10 @@ const skills = {
 			if (trigger.player.ai.shown > player.ai.shown) {
 				player.addExpose(0.3);
 			}
-			while (player.isMinHandcard() && ui.discardPile.hasChildNodes()) {
+			while (trigger.player.isMinHandcard() && ui.discardPile.hasChildNodes()) {
 				let card = get.discardPile(true, "random");
 				if (card) {
-					await event.player.gain({ cards: [card], animate: "gain2" });
+					await trigger.player.gain({ cards: [card], animate: "gain2" });
 				}
 			}
 		},
@@ -7664,6 +7665,7 @@ const skills = {
 				.chooseTarget({
 					prompt: get.prompt(event.skill),
 					prompt2: `可以令除你外的任意角色进行一次判定；若结果不为黑桃，则视为你对其使用一张【决斗】（此【决斗】不能被【无懈可击】响应）。`,
+					filterTarget: lib.filter.notMe,
 					ai(target) {
 						return get.effect(target, { name: "juedou", isCard: true, storage: { nowuxie: true } }, get.player(), get.player());
 					},
@@ -8007,10 +8009,11 @@ const skills = {
 				players = game.filterPlayer2();
 			for (const current of players) {
 				const nameList = get.nameList(current);
-				if (nameList.some(name => name.startsWith("guansuo"))) {
+				// 极略武将名为 jlsgsk_ 前缀，须与同技能 logAudio 的 includes 写法一致
+				if (nameList.includes("jlsgsk_guansuo")) {
 					list.remove("jlsgsk_guansuo");
 				}
-				if (nameList.some(name => name.startsWith("baosanniang"))) {
+				if (nameList.includes("jlsgsk_baosanniang")) {
 					list.remove("jlsgsk_baosanniang");
 				}
 			}
@@ -9334,7 +9337,8 @@ const skills = {
 		},
 		getPile(player, type) {
 			const list = get.inpileVCardList(([typex, _, name, nature]) => {
-				if (typex != type || nature || player.hasStorage("jlsg_taoluan_use", false)) {
+				// 限次按“每种牌名”记录：markAuto 存的是牌名数组，须排除本轮已用过的牌名
+				if (typex != type || nature || player.hasStorage("jlsg_taoluan_use", name)) {
 					return false;
 				}
 				const info = get.info({ name });
@@ -10219,7 +10223,6 @@ const skills = {
 		async content(event, trigger, player) {
 			await player.recover(1);
 			trigger[event.name] = true;
-			player.addTempSkill("jlsg_shibei_loseHp");
 			if (!trigger.card || !player.countCards("hs")) {
 				return;
 			}
@@ -10236,7 +10239,11 @@ const skills = {
 					replace: { window() {} },
 				});
 				next.backup("jlsg_mozhi_backup");
-				await next;
+				const result = await next.forResult();
+				// 描述为“若如此做”（实际将牌使用后）才有后续失去体力
+				if (result?.bool) {
+					player.addTempSkill("jlsg_shibei_loseHp");
+				}
 			}
 		},
 		subSkill: {
@@ -12552,7 +12559,7 @@ const skills = {
 						{
 							game.log(player, "获得效果：", "#r随机弃置其一张牌");
 							let cards = target.getDiscardableCards(player, "he");
-							if (cards) {
+							if (cards.length) {
 								await target.discard(cards.randomGet(), "notBySelf").set("discarder", player);
 							}
 						}
@@ -12621,11 +12628,12 @@ const skills = {
 				silent: true,
 				async content(event, trigger, player) {
 					const storage = player.getStorage("jlsg_fujian", new Map());
-					const info = Array.from(storage.get(trigger.player).entries());
-					info.forEach(([card, num]) => {
-						num++;
-					});
-					storage.set(trigger.player, new Map(info));
+					const info = storage.get(trigger.player);
+					// 计数须写回 Map；原写法对解构出的局部 num 自增，恒为 0
+					for (const [card, num] of info) {
+						info.set(card, num + 1);
+					}
+					storage.set(trigger.player, info);
 					player.setStorage("jlsg_fujian", storage, true);
 				},
 			},
@@ -15184,7 +15192,8 @@ const skills = {
 				let result = await player
 					.chooseCardTarget({
 						forced: true,
-						selectCard: [1, num],
+						// 只剩最后一名接收者时强制一次交完全部剩余牌
+						selectCard: select,
 						filterCard(card, player) {
 							return !_status.event.list
 								.map(i => i[1])
@@ -17160,7 +17169,7 @@ const skills = {
 		group: ["jlsg_zhuihuan_record"],
 		subSkill: {
 			record: {
-				sourceSkill: "jlsg_youyan",
+				sourceSkill: "jlsg_zhuihuan",
 				sub: true,
 				forced: true,
 				popup: false,
@@ -19589,7 +19598,7 @@ const skills = {
 				}, {});
 				const maxNum = Math.max(...Object.values(typeCount));
 				const maxTypes = Object.keys(typeCount).filter(item => typeCount[item] == maxNum);
-				if (maxTypes.length) {
+				if (Object.keys(typeCount).length != cards.length && maxTypes.length) {
 					await player.gain(cards.filter(card => maxTypes.includes(get.type2(card))).filterInD("d"), "gain2");
 				}
 				if (Object.keys(typeCount).length == cards.length) {
@@ -20086,11 +20095,13 @@ const skills = {
 			let lose = event.cost_data[0];
 			player.removeSkill(lose);
 			trigger.player.addSkill(lose);
+			const gain = player.getStorage("jlsg_lixia_gain", []);
 			let skills = trigger.player.getSkills(null, false, true).filter(sk => {
 				if (sk == lose) {
 					return false;
 				}
-				return !lib.jlsg.skillDisabled(sk);
+				// 描述限定交出“你未获得过的技能”，须排除已记录获得过的技能
+				return !lib.jlsg.skillDisabled(sk) && !gain.includes(sk);
 			});
 			let result = await trigger.player
 				.chooseButton([`交给${get.translation(player)}一个技能`, [skills, "skill"]])
@@ -20212,7 +20223,7 @@ const skills = {
 					list[0] += 1;
 					list[1] += 1;
 					target.setStorage("jlsg_junbing_effect", list, true);
-					await target.draw(2);
+					await target.draw(1);
 					if (!["shu", "wu", "qun"].includes(target.group)) {
 						await target.draw(2);
 					}
@@ -20512,28 +20523,40 @@ const skills = {
 		},
 		usable: 1,
 		filter(event, player) {
-			return event.addSkill?.length;
+			return event.addSkill?.length && player.hasDiscardableCards(player, "h", card => get.suit(card) == "heart");
 		},
 		async cost(event, trigger, player) {
+			event.result = await player
+				.chooseToDiscard({
+					prompt: get.prompt2(event.skill),
+					position: "h",
+					filterCard: card => get.suit(card) == "heart",
+					chooseonly: true,
+					logSkill: [event.skill, trigger.player],
+				})
+				.forResult();
+		},
+		popup: false,
+		async content(event, trigger, player) {
+			await player.discard({ cards: event.cards });
 			const str = trigger.addSkill.map(sk => get.poptip(sk)).join("、");
 			const skillList = player.getStorage("jlsg_falu_skill");
 			const now = skillList.filter(sk => !trigger.player.hasSkill(sk, null, false, false));
+			if (!now.length) {
+				game.log("没有", trigger.player, "可获得的技能");
+				trigger.player.chat("获得了丨木");
+				return;
+			}
 			const { links, bool } = await player
 				.chooseButton({
 					selectButton: [1, 3],
-					createDialog: [`令${get.translation(trigger.player)}${str}改为获得一至三个储备技能`, [skillList.map(sk => [sk, `${get.translation(sk)}:${get.skillInfoTranslation(sk)}`]), "textbutton"]],
+					createDialog: [`令${get.translation(trigger.player)}${str}改为获得一至三个储备技能`, [now.map(sk => [sk, `${get.translation(sk)}:${get.skillInfoTranslation(sk)}`]), "textbutton"]],
+					forced: true,
 				})
 				.forResult();
-			event.result = {
-				bool: bool,
-				cost_data: {
-					skills: links,
-				},
-			};
-		},
-		async content(event, trigger, player) {
-			const { skills } = event.cost_data;
-			trigger.addSkill = skills;
+			if (bool && links?.length) {
+				trigger.addSkill = links;
+			}
 		},
 		ai: {
 			combo: "jlsg_falu",
@@ -20793,7 +20816,8 @@ const skills = {
 					if (event.name == "phaseDraw") {
 						return !event.numFixed;
 					}
-					return storage.some(str => Number(str) === 3);
+					// 红3档的伤害+1仅针对使用【杀】造成的伤害
+					return event.card?.name == "sha" && storage.some(str => Number(str) === 3);
 				},
 				forced: true,
 				popup: false,
