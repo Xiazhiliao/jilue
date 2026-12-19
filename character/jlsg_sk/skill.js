@@ -6221,7 +6221,7 @@ const skills = {
 						return false;
 					}
 					let info = get.info(skill);
-					return !info.hiddenSkill && !info.dutySkill;
+					return !info.zhuSkill && !info.limited && !info.juexingji && !info.hiddenSkill && !info.dutySkill;
 				});
 				if (skills.length) {
 					map[name] = skills;
@@ -6879,10 +6879,10 @@ const skills = {
 			if (trigger.player.ai.shown > player.ai.shown) {
 				player.addExpose(0.3);
 			}
-			while (trigger.player.isMinHandcard() && ui.discardPile.hasChildNodes() !== false) {
+			while (trigger.player.isMinHandcard() && ui.discardPile.hasChildNodes()) {
 				let card = get.discardPile(true, "random");
 				if (card) {
-					await event.player.gain({ cards: [card], animate: "gain2" });
+					await trigger.player.gain({ cards: [card], animate: "gain2" });
 				}
 			}
 		},
@@ -10239,7 +10239,7 @@ const skills = {
 					replace: { window() {} },
 				});
 				next.backup("jlsg_mozhi_backup");
-				const result = await next;
+				const result = await next.forResult();
 				// 描述为“若如此做”（实际将牌使用后）才有后续失去体力
 				if (result?.bool) {
 					player.addTempSkill("jlsg_shibei_loseHp");
@@ -20542,6 +20542,11 @@ const skills = {
 			const str = trigger.addSkill.map(sk => get.poptip(sk)).join("、");
 			const skillList = player.getStorage("jlsg_falu_skill");
 			const now = skillList.filter(sk => !trigger.player.hasSkill(sk, null, false, false));
+			if (!now.length) {
+				game.log("没有", trigger.player, "可获得的技能");
+				trigger.player.chat("获得了丨木");
+				return;
+			}
 			const { links, bool } = await player
 				.chooseButton({
 					selectButton: [1, 3],
