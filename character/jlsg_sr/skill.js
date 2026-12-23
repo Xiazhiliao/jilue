@@ -1628,7 +1628,7 @@ const skills = {
 			}
 			const targets = ui.selected.targets.concat([target]).sortBySeat(player);
 			for (const targetx of targets) {
-				const targetsx = targets.slice().sortBySeat(target);
+				const targetsx = targets.slice().sortBySeat(targetx);
 				if (!targetx.canUse(card, targetsx[1], false, false)) {
 					return false;
 				}
