@@ -41,7 +41,7 @@ const skills = {
 		},
 		chooseButton: {
 			dialog(event, player) {
-				let used = event.jlsg_fqym_tianxiang_history;
+				let used = event.jlsg_fqym_tianxiang_history || player.getHistory("useCard", evt => evt.card.storage.jlsg_fqym_tianxiang).map(evt => evt.card.name);
 				let cards = (_status.txcards || get.info("jlsg_fqym_tianxiang").getCards(player)).filter(info => !used.includes(info[2]));
 				return ui.create.dialog(`天香：选择要使用的红桃基本牌或普通锦囊牌`, [cards, "vcard"]);
 			},
@@ -95,7 +95,7 @@ const skills = {
 			const {
 				vcard: [_, __, name, nature],
 			} = event.cost_data;
-			const viewAs = { name, nature, jlsg_fqym_tianxiang: true };
+			const viewAs = { name, nature, storage: { jlsg_fqym_tianxiang: true } };
 			game.broadcastAll(function (card) {
 				lib.skill.jlsg_fqym_tianxiang_backup.viewAs = card;
 			}, viewAs);
@@ -117,18 +117,21 @@ const skills = {
 			if (!result.bool) {
 				return;
 			}
-			const result2 = await player
-				.chooseTarget("将此伤害转移给一名其他角色")
-				.set("filterTarget", lib.filter.notMe)
-				.set("ai", target => {
-					const event = get.event();
-					const player = event.player,
-						trigger = event.getTrigger();
-					return get.damageEffect(target, trigger.source, player, trigger.nature);
-				})
-				.forResult();
-			if (result2?.bool && result2.targets?.length) {
-				trigger.player = result2.targets[0];
+			// 描述仅“因受到伤害发动此技能”时才可转移伤害，出牌阶段主动发动不应询问
+			if (trigger.name == "damage") {
+				const result2 = await player
+					.chooseTarget("将此伤害转移给一名其他角色")
+					.set("filterTarget", lib.filter.notMe)
+					.set("ai", target => {
+						const event = get.event();
+						const player = event.player,
+							trigger = event.getTrigger();
+						return get.damageEffect(target, trigger.source, player, trigger.nature);
+					})
+					.forResult();
+				if (result2?.bool && result2.targets?.length) {
+					trigger.player = result2.targets[0];
+				}
 			}
 		},
 		subSkill: {
@@ -334,7 +337,7 @@ const skills = {
 					}).e2
 				);
 			},
-			globalfrom(from, to, current) {
+			globalFrom(from, to, current) {
 				return (
 					current +
 					from.getStorage("jlsg_jdjg_xiaoji", {
@@ -545,9 +548,10 @@ const skills = {
 					}
 					break;
 				}
-				if (event.cards.someInD("od")) {
-					await player.gain(event.cards.filterInD("od"), "gain2");
-				}
+			}
+			// 循环结束后统一收取仍在弃牌堆/处理区的生效判定牌，避免最后一次判定漏收
+			if (event.cards.someInD("od")) {
+				await player.gain(event.cards.filterInD("od"), "gain2");
 			}
 		},
 		subSkill: {
@@ -1597,7 +1601,7 @@ const skills = {
 		enable: "phaseUse",
 		filter(event, player) {
 			if (player.getStorage("jlsg_lhsh_dade_mark", false)) {
-				return player.countCards("he");
+				return player.countCards("h");
 			}
 			return true;
 		},
@@ -1697,7 +1701,7 @@ const skills = {
 				const info = Object.entries(map).map(i => i.reverse());
 				if (info.length) {
 					const result = await target
-						.chooseButton(["请选择获得一个技能", [info, "skill"]])
+						.chooseButton(["请选择获得一个技能", [info, "skill"]], true)
 						.set("ai", ({ link }) => {
 							return get.skillRank(link);
 						})
@@ -1835,7 +1839,7 @@ const skills = {
 			if (["damage", "loseHp"].includes(event.name)) {
 				return source.getHp();
 			}
-			return source.countDiscardableCards(player, "he");
+			return source.countDiscardableCards(source, "he");
 		},
 		logTarget(event, player) {
 			const { getSource } = get.info("jlsg_dmtt_shichou");
@@ -1873,7 +1877,7 @@ const skills = {
 			if (trigger.name == "damage") {
 				await source.damage({ num, nature: trigger.nature });
 			} else if (trigger.name == "loseHp") {
-				await source.loseHp({ num });
+				await source.loseHp(num);
 			} else {
 				await source.chooseToDiscard({
 					position: "he",
