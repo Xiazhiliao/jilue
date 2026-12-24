@@ -8,7 +8,7 @@ const skills = {
 			if (!game.online) {
 				event.set(
 					"jlsg_fqym_tianxiang_history",
-					event.player.getHistory("useCard", evt => evt.card.storage.jlsg_fqym_tianxiang).map(evt => evt.card.name)
+					event.player.getHistory("useCard", evt => evt.card.storage?.jlsg_fqym_tianxiang).map(evt => evt.card.name)
 				);
 			}
 		},
@@ -17,7 +17,7 @@ const skills = {
 			player: ["damageBegin2"],
 		},
 		filter(event, player) {
-			let used = event.jlsg_fqym_tianxiang_history || player.getHistory("useCard", evt => evt.card.storage.jlsg_fqym_tianxiang).map(evt => evt.card.name);
+			let used = event.jlsg_fqym_tianxiang_history || player.getHistory("useCard", evt => evt.card.storage?.jlsg_fqym_tianxiang).map(evt => evt.card.name);
 			let cards = (_status.txcards || get.info("jlsg_fqym_tianxiang").getCards(player)).filter(info => !used.includes(info[2])),
 				hand = player.getCards("he").filter(card => get.suit(card, player) == "heart");
 			return cards.length && hand.length;
@@ -41,7 +41,7 @@ const skills = {
 		},
 		chooseButton: {
 			dialog(event, player) {
-				let used = event.jlsg_fqym_tianxiang_history || player.getHistory("useCard", evt => evt.card.storage.jlsg_fqym_tianxiang).map(evt => evt.card.name);
+				let used = event.jlsg_fqym_tianxiang_history || player.getHistory("useCard", evt => evt.card.storage?.jlsg_fqym_tianxiang).map(evt => evt.card.name);
 				let cards = (_status.txcards || get.info("jlsg_fqym_tianxiang").getCards(player)).filter(info => !used.includes(info[2]));
 				return ui.create.dialog(`天香：选择要使用的红桃基本牌或普通锦囊牌`, [cards, "vcard"]);
 			},
@@ -70,7 +70,7 @@ const skills = {
 			},
 		},
 		async cost(event, trigger, player) {
-			const used = player.getHistory("useCard", evt => evt.card.storage.jlsg_fqym_tianxiang).map(evt => evt.card.name);
+			const used = player.getHistory("useCard", evt => evt.card.storage?.jlsg_fqym_tianxiang).map(evt => evt.card.name);
 			const cards = (_status.txcards || get.info("jlsg_fqym_tianxiang").getCards(player)).filter(info => !used.includes(info[2])),
 				hand = player.getCards("he").filter(card => get.suit(card, player) == "heart");
 			if (!cards.length || !hand.length) {
@@ -707,7 +707,7 @@ const skills = {
 					if (evt.skill != "jlsg_spwq_wushuang") {
 						return false;
 					}
-					return evt.card.storage.jlsg_spwq_wushuang_double;
+					return evt.card.storage?.jlsg_spwq_wushuang_double;
 				}).length,
 				history = player.getHistory("useSkill", evt => {
 					if (evt.skill != "jlsg_spwq_wushuang") {
