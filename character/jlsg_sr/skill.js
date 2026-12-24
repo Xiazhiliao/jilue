@@ -1384,12 +1384,15 @@ const skills = {
 				hs = player.getCards("h"),
 				equip1 = player.getCards("e", card => get.subtype(card) == "equip1");
 			if (upgrade && hs.length) {
+				let allEnabled = true;
 				for (let card of hs) {
 					if (game.checkMod(card, player, "unchanged", "cardEnabled2", player) === false) {
-						return false;
+						allEnabled = false;
+						break;
 					}
 				}
-				if (event.filterCard(get.autoViewAs({ name: "sha", cards: hs, isCard: false }, hs), player, event)) {
+				// 有手牌被禁用时仅否决“所有手牌”分支，仍可继续判定装备区武器
+				if (allEnabled && event.filterCard(get.autoViewAs({ name: "sha", cards: hs, isCard: false }, hs), player, event)) {
 					return true;
 				}
 			}
@@ -1413,7 +1416,8 @@ const skills = {
 			const { checkUpgrade } = get.info("_jlsgsr_upgrade");
 			const upgrade = checkUpgrade(player, "jlsg_sheji");
 			if (upgrade) {
-				return [1, player.countCards("h")];
+				// 无手牌时仍可选装备区武器，上限不能低于下限 1
+				return [1, Math.max(1, player.countCards("h"))];
 			}
 			return [1, 1];
 		},
@@ -1815,7 +1819,10 @@ const skills = {
 		async content(event, trigger, player) {
 			const [target] = event.targets;
 			const cards = target.getCards("h", card => get.suit(card) === "diamond");
-			let card = cards.find(card => target.canAddJudge(get.autoViewAs({ name: "lebu" }, [card]), target));
+			// 描述要求“随机”选择一张可置入判定区的方片手牌
+			let card = cards
+				.filter(card => target.canAddJudge(get.autoViewAs({ name: "lebu" }, [card]), target))
+				.randomGet();
 			if (card) {
 				await target.addJudge(get.autoViewAs({ name: "lebu" }, [card]), [card]);
 				return;
@@ -2169,7 +2176,7 @@ const skills = {
 			if (!event.filterCard(tao, player, event)) {
 				return false;
 			}
-			return (player.canAddJudge("bingliang") && player.countCards("h", card => get.suit(card) == "club")) || (player.canAddJudge("lebu") && player.countCards("h", card => get.suit(card) == "diamond"));
+			return (player.canAddJudge("bingliang") && player.countCards("he", card => get.suit(card) == "club")) || (player.canAddJudge("lebu") && player.countCards("he", card => get.suit(card) == "diamond"));
 		},
 		viewAs: "tao",
 		position: "he",
@@ -3184,6 +3191,9 @@ const skills = {
 							})()
 						)
 						.forResult();
+					if (event.result?.bool) {
+						event.result.targets = [target];
+					}
 				},
 				popup: false,
 				async content(event, trigger, player) {
@@ -4279,7 +4289,7 @@ const skills = {
 			const next = checkUpgrade(player, skill, true);
 		},
 		trigger: {
-			global: ["phaseBegin"],
+			global: ["phaseZhunbeiBegin"],
 		},
 		srlose: true,
 		filter(event, player) {
@@ -4292,6 +4302,7 @@ const skills = {
 			event.result = await player
 				.chooseCardTarget({
 					prompt: str,
+					filterTarget: lib.filter.notMe,
 					ai1(card) {
 						return get.value(card);
 					},
@@ -4766,7 +4777,8 @@ const skills = {
 				}
 			} else if (ui.selected.targets.length == 2) {
 				const user = ui.selected.targets[1];
-				return user.canUse("sha", target, false);
+				// 【借刀杀人】要求出杀目标在借刀使用者攻击范围内，不能无视距离
+				return user.canUse("sha", target);
 			}
 			return true;
 		},
