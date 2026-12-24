@@ -155,6 +155,7 @@ const characterTitle = {
 	jlsgsk_mayunlu: "关山凤吟",
 	jlsgsk_sunhanhua: "绽世青莲",
 	jlsgsk_dingyuan: "养虎遗患",
+	jlsgsk_tongyuan: "凤鸣麟出",
 };
 
 export default characterTitle;

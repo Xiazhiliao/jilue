@@ -1,4 +1,8 @@
 let skill = {
+		jlsg_chaofeng1: "枪卷狂风起，一啸百鸟朝！",
+		jlsg_chaofeng2: "凤栖梧桐木，万刃皆俯首！",
+		jlsg_chuanhun1: "非天资者，不可窥其奥。",
+		jlsg_chuanhun2: "以武证道，唯德者承之。",
 		jlsg_beizhu1: "执金吾在此，宵小何敢窥视皇城？",
 		jlsg_beizhu2: "哼，奉先何在？",
 		jlsg_chongxu1: "青丝绾三魂，素手拂尘寰。",
@@ -498,6 +502,7 @@ let skill = {
 		jlsg_zuilun2: "空有其表，溢美其实，吾不堪此时！",
 	},
 	die = {
+		jlsgsk_tongyuan: "后世执枪者，皆传吾道！",
 		jlsgsk_dingyuan: "奉先何故心变？",
 		jlsgsk_sunhanhua: "华姥云散，唯余半阙青词......",
 		jlsgsk_baosanniang: "花落终别离..",

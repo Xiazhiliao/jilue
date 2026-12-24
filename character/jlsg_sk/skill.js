@@ -3,6 +3,215 @@ import { CacheContext } from "../../../../noname/library/cache/cacheContext.js";
 
 /** @type { importCharacterConfig['skill'] } */
 const skills = {
+	jlsg_chaofeng: {
+		audio: "ext:极略/audio/skill:2",
+		usable: 4,
+		trigger: {
+			global: "damageBegin1",
+		},
+		filter(event, player) {
+			return event.card?.name === "sha";
+		},
+		/**
+		 * 评估弃置牌的收益，供触发判断与实际弃牌共用，保证选牌口径一致
+		 * 弃红牌可摸二；若摸到的也是红牌且不是同一张，还可令伤害+1
+		 * @param {Card} card
+		 * @param {Player} player
+		 * @param {Card} [drawn] 本次摸到的牌，触发判断阶段尚未摸牌故为空
+		 */
+		getDiscardScore(card, player, drawn) {
+			let score = -get.useful(card, player);
+			if (get.color(card) == "red") {
+				score += 3.2;
+				if (drawn && get.color(drawn) == "red" && card !== drawn) {
+					score += 1.8;
+				}
+			}
+			return score;
+		},
+		logTarget: "player",
+		check(event, player) {
+			const info = get.info("jlsg_chaofeng");
+			const cards = player.getDiscardableCards(player, "he");
+			const bestDiscard = Math.max(0, ...cards.map(card => info.getDiscardScore(card, player)));
+			const victim = event.player;
+			const attVictim = get.attitude(player, victim);
+			// 基础收益：摸1弃1换牌 + 弃红摸2的期望 + 摸红视为使用【杀】的期望，减去最优弃牌代价
+			let score = 2.5 + bestDiscard;
+			if (attVictim < 0) {
+				// 敌方受伤时可追伤、补刀，投入次数更划算
+				score += -attVictim * 0.8;
+				if (event.num + 1 >= victim.hp) {
+					score += 1.5;
+				}
+			} else if (victim === player && player.hp <= 1) {
+				// 自身濒危时过牌防守价值更高（不会对自己+1伤害）
+				score += 1.5;
+			}
+			if (event.source && event.source !== player && get.attitude(player, event.source) < 0) {
+				// 攻击者为敌方时，视为使用【杀】可形成反击
+				score += -get.attitude(player, event.source) * 0.5;
+			}
+			return score > 0;
+		},
+		async content(event, trigger, player) {
+			const { cards: drawnCards } = await player.draw(1).forResult();
+			const drawn = drawnCards?.[0];
+			if (!player.hasDiscardableCards(player, "he")) {
+				return;
+			}
+			const { cards: discardedCards } = await player
+				.chooseToDiscard({
+					prompt: `###${get.translation(event.name)}###请弃置一张牌`,
+					prompt2: `摸得牌为(${get.translation(drawn)})`,
+					position: "he",
+					forced: true,
+					ai(card) {
+						return get.info(event.name).getDiscardScore(card, get.player(), get.event().drawn);
+					},
+				})
+				.set("drawn", drawn)
+				.forResult();
+			const discarded = discardedCards?.[0];
+			const drawnRed = drawn && get.color(drawn) == "red";
+			const discardedRed = discarded && get.color(discarded) == "red";
+			if (drawnRed) {
+				await player.chooseUseTarget({
+					prompt: get.prompt(event.name),
+					card: { name: "sha", isCard: true },
+					nodistance: true,
+					ai(target) {
+						const evt = get.event();
+						const { player, card } = evt;
+						const trigger = evt.getParent().getTrigger();
+						// 不对自己与友方出杀；基础收益优先，再对连招目标加权
+						if (get.attitude(player, target) >= 0) {
+							return -10;
+						}
+						let score = get.effect_use(target, card, player, player);
+						const victim = trigger.player;
+						const source = trigger.source;
+						if (target === victim && get.attitude(player, victim) < 0) {
+							score += 1.5; // 追击本次被【杀】命中的敌方，延续输出链
+						}
+						if (target === source && get.attitude(player, source) < 0) {
+							score += 1.2; // 反击本次出【杀】的敌方
+						}
+						return score;
+					},
+				});
+			}
+			if (discardedRed) {
+				await player.draw(2);
+			}
+			if (drawnRed && discardedRed && drawn !== discarded && trigger.num > 0 && trigger.player.isIn()) {
+				const result = await player
+					.chooseBool(`###${get.translation(event.name)}###是否令此伤害+1？`)
+					.set("ai", (event, player) => get.attitude(player, event.getTrigger().player) < 0)
+					.forResult();
+				if (result?.bool) {
+					trigger.num++;
+				}
+			}
+		},
+		ai: {
+			expose: 0.3,
+			threaten: 1.2,
+			result: {
+				player: 1,
+			},
+			effect: {
+				target(card, player, target) {
+					if (player === target || (get.name(card, false) || card) !== "sha") {
+						return;
+					}
+					// 对其出【杀】会给其过牌与反击机会，略微降低敌方AI的出杀收益评估
+					return 0.9;
+				},
+			},
+		},
+	},
+	jlsg_chuanhun: {
+		limited: true,
+		audio: "ext:极略/audio/skill:2",
+		trigger: {
+			player: "enterGame",
+			global: "phaseBefore",
+		},
+		enable: "phaseUse",
+		getCopyableSkills(player, target) {
+			return player.getSkills(null, false, false).filter(skill => {
+				if (lib.jlsg.skillDisabled(skill, target)) {
+					return false;
+				}
+				const info = get.info(skill);
+				if (!info || info.zhuSkill || info.juexingji || info.hiddenSkill || info.dutySkill) {
+					return false;
+				}
+				return true;
+			});
+		},
+		filter(event, player, name) {
+			if (name && event.name === "phase" && game.phaseNumber != 0) {
+				return false;
+			}
+			return game.hasPlayer(target => target !== player && target.isIn() && get.info("jlsg_chuanhun").getCopyableSkills(player, target).length > 0);
+		},
+		filterTarget(card, player, target) {
+			return target !== player && target.isIn() && get.info("jlsg_chuanhun").getCopyableSkills(player, target).length > 0;
+		},
+		async cost(event, trigger, player) {
+			event.result = await player
+				.chooseTarget({
+					prompt: get.prompt2(event.skill),
+					filterTarget: get.info(event.skill).filterTarget,
+					ai(target) {
+						return get.info("jlsg_chuanhun").ai.result.player(get.player(), target);
+					},
+				})
+				.forResult();
+		},
+		async content(event, trigger, player) {
+			player.awakenSkill(event.name);
+			const target = event.targets?.[0];
+			if (!target || !target.isIn()) {
+				return;
+			}
+			const skills = get.info(event.name).getCopyableSkills(player, target);
+			if (!skills.length) {
+				return;
+			}
+			const result = await player
+				.chooseButton({
+					createDialog: [`###${get.translation(event.name)}###请选择一项技能令${get.translation(target)}获得其复制`, [skills, "skill"]],
+					forced: true,
+					ai(button) {
+						return get.skillRank(button.link);
+					},
+				})
+				.forResult();
+			const skill = result?.links?.[0];
+			if (skill) {
+				target.addSkill(skill);
+			}
+		},
+		ai: {
+			order: 6,
+			result: {
+				player(player, target) {
+					if (!target) {
+						return 0;
+					}
+					const att = get.attitude(player, target);
+					if (att <= 0) {
+						return 0;
+					}
+					const skills = get.info("jlsg_chuanhun").getCopyableSkills(player, target);
+					return Math.max(...skills.map(skill => get.skillRank(skill)));
+				},
+			},
+		},
+	},
 	jlsg_beizhu: {
 		onremove(player, skill) {
 			player.removeGaintag(skill);
