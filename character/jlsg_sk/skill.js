@@ -17834,10 +17834,7 @@ const skills = {
 			}
 			const card = get.autoViewAs({ ...event.card, cards: [], isCard: true }, []),
 				targets = [player, event.player].unique().filter(p => p.isIn());
-			if (card.name != "sha") {
-				return targets.some(current => player.canUse(card, current, false));
-			}
-			return targets.some(current => lib.jlsg.canUse(card, player, current));
+			return targets.some(current => lib.jlsg.canUse(player, card, current, false));
 		},
 		async cost(event, trigger, player) {
 			let { card } = trigger,
