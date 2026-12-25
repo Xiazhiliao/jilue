@@ -82,7 +82,7 @@ const skills = {
 					nodistance: true,
 					ai(target) {
 						const evt = get.event();
-						const { player, card } = evt;
+						const { player, _get_card: card } = evt;
 						const trigger = evt.getParent().getTrigger();
 						// 不对自己与友方出杀；基础收益优先，再对连招目标加权
 						if (get.attitude(player, target) >= 0) {
