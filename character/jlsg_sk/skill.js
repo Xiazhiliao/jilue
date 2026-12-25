@@ -192,7 +192,7 @@ const skills = {
 				.forResult();
 			const skill = result?.links?.[0];
 			if (skill) {
-				target.addSkill(skill);
+				target.addSkills(skill);
 			}
 		},
 		ai: {
