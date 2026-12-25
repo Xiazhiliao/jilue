@@ -1,6 +1,11 @@
 import { lib, game, ui, get, ai, _status } from "../../../../noname.js";
 
 const translates = {
+	jlsgsk_tongyuan: "SK童渊",
+	jlsg_chaofeng: "朝凤",
+	jlsg_chaofeng_info: "每回合限四次，当任意角色使用【杀】造成伤害时，你可以摸一张牌并弃置一张牌，若你摸的牌为红色，你可以视为使用一张无距离限制的【杀】；若你弃置的牌为红色，你摸两张牌；若你摸的牌与弃置的牌不同且均为红色，你可以令此伤害+1。",
+	jlsg_chuanhun: "传魂",
+	jlsg_chuanhun_info: "限定技，游戏开始时，或出牌阶段，你可以令一名其他角色获得你的一个技能的复制。",
 	jlsgsk_dingyuan: "SK丁原",
 	jlsg_beizhu: "备诛",
 	jlsg_beizhu_info: "出牌阶段限一次，你可以失去1点体力并获得一名其他角色的所有手牌，然后选择一项：1，你本阶段内受到的前X次负面效果改为其执行（X为你的体力）；2，该角色本阶段内受到的前X次正面效果改为你执行。若如此做，你依次对你使用这些牌里的【杀】。",
