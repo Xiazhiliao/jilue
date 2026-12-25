@@ -207,7 +207,7 @@ const skills = {
 						return 0;
 					}
 					const skills = get.info("jlsg_chuanhun").getCopyableSkills(player, target);
-					return Math.max(...skills.map(skill => get.skillRank(skill)));
+					return Math.max(0, ...skills.map(skill => get.skillRank(skill)));
 				},
 			},
 		},

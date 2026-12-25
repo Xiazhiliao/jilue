@@ -10157,11 +10157,11 @@ const skills = {
 						return;
 					}
 					const { source, typeName } = extra;
-					player.removeSkill(event.name);
 					player.unmarkAuto("jlsg_lunce", [event.name]);
 					game.log(player, "完成了", source == player ? "自己" : source, "给予的", `#g计策(${typeName})`);
 					await info.contentx(event, trigger, player);
 					await event.trigger("jlsg_lunce_achieve");
+					player.removeSkill(event.name);
 				},
 			};
 			game.broadcastAll(
@@ -16041,12 +16041,10 @@ const skills = {
 			trigger.directHit.addArray(game.players);
 			if (lib.skill.qinggang2) {
 				trigger.targets.forEach(target => {
-					target.addTempSkill("qinggang2");
-					if (!Array.isArray(target.storage.qinggang2)) {
-						target.setStorage("qinggang2", [], true);
+					if (target.isIn()) {
+						target.addTempSkill("qinggang2");
+						target.markAuto("qinggang2", [card]);
 					}
-					target.storage.qinggang2.add(card);
-					target.markSkill("qinggang2");
 				});
 			}
 			let next = player.draw(2);
