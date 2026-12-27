@@ -1764,7 +1764,7 @@ const skills = {
 						return;
 					}
 					const info = get.info(card);
-					if (!["basic", "trick"].includes(get.type(card)) || info.multitarget) {
+					if (["basic", "trick"].includes(get.type(card)) || info.multitarget) {
 						return;
 					}
 					if (target.storage.jlsgsy_yaoyan) {

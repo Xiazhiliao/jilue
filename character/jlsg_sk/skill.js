@@ -5269,7 +5269,7 @@ const skills = {
 				result = await trigger.source
 					.chooseToDiscard({
 						prompt: `${get.translation(player)}对你发动了“${get.translation(event.name)}”`,
-						prompt2: "弃置一张手牌牌并展示所有手牌，或令此伤害-1",
+						prompt2: "展示所有手牌并弃置其中一张，或令此伤害-1",
 						position: "h",
 						ai(card) {
 							const { player, att, needsToDiscard } = get.event();
@@ -7256,6 +7256,9 @@ const skills = {
 				forced: true,
 				async content(event, trigger, player) {
 					const info = player.getStorage("jlsg_fushe", null);
+					if (!info) {
+						return;
+					}
 					player.removeStorage("jlsg_fushe", true);
 					if (get.discarded().some(card => get.suit(card, false) == info.suit)) {
 						await trigger.player.damage();
@@ -7843,7 +7846,7 @@ const skills = {
 		},
 		check(event, player) {
 			let effect = 0;
-			for (const p of game.filterPlayer(p => p != player)) {
+			for (const p of game.filterPlayer()) {
 				if (p.isLinked()) {
 					effect += get.effect(p, { name: "shunshou" }, player, player);
 				}

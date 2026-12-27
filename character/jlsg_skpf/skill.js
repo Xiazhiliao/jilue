@@ -398,10 +398,10 @@ const skills = {
 						.set("ai", target => get.effect(target, { name: "guohe_copy2" }, get.player(), get.player()))
 						.forResult();
 					if (chooseTarget1?.bool) {
-						storage.e3++;
-						player.setStorage(event.name, storage, true);
 						const discardPlayerCard1 = await player.discardPlayerCard(chooseTarget1.targets[0], "he", 1).forResult();
 						if (discardPlayerCard1.bool) {
+							storage.e3++;
+							player.setStorage(event.name, storage, true);
 							const chooseTarget2 = await player
 								.chooseTarget("是否弃置一名其他角色一张牌")
 								.set("filterTarget", (_, player, target) => {
