@@ -1823,9 +1823,7 @@ const skills = {
 			const [target] = event.targets;
 			const cards = target.getCards("h", card => get.suit(card) === "diamond");
 			// 描述要求“随机”选择一张可置入判定区的方片手牌
-			let card = cards
-				.filter(card => target.canAddJudge(get.autoViewAs({ name: "lebu" }, [card]), target))
-				.randomGet();
+			let card = cards.filter(card => target.canAddJudge(get.autoViewAs({ name: "lebu" }, [card]), target)).randomGet();
 			if (card) {
 				await target.addJudge(get.autoViewAs({ name: "lebu" }, [card]), [card]);
 				return;

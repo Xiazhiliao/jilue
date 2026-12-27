@@ -1958,11 +1958,11 @@ const skills = {
 			player.setStorage(event.name, storage, true);
 			let result;
 			if (target.countCards("he", c => get.number(c, target) > get.number(event.cards[0]))) {
-			const next = target
-				.chooseToDiscard(c => get.number(c) > _status.event.number)
-				.set("position", "he")
-				.set("number", get.number(event.cards[0]))
-				.set("recover", player.isDamaged());
+				const next = target
+					.chooseToDiscard(c => get.number(c) > _status.event.number)
+					.set("position", "he")
+					.set("number", get.number(event.cards[0]))
+					.set("recover", player.isDamaged());
 				if (get.attitude(target, player) < 0) {
 					next.set("ai", c => {
 						let v = 9 - get.value(c);

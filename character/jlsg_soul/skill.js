@@ -11565,11 +11565,11 @@ const skills = {
 						if (!player.storage.jlsg_hualong_effect) {
 							return;
 						}
-					let usable = get.info(card).usable;
-					if (typeof usable == "function") {
-						usable = usable(card, player);
-					}
-					usable = Math.max(num, usable || 0);
+						let usable = get.info(card).usable;
+						if (typeof usable == "function") {
+							usable = usable(card, player);
+						}
+						usable = Math.max(num, usable || 0);
 						if (usable < player.storage.jlsg_hualong_effect) {
 							return player.storage.jlsg_hualong_effect;
 						}
