@@ -60,7 +60,10 @@ export async function precontent(config, originalPack) {
 
 	//魔势力及前缀创建
 	if (game.getExtensionConfig("极略", "syRefactor")) {
-		game.addGroup("jlsgsy", "魔", "极略三英", { color: "#8B4A51" });
+		game.addGroup("jlsgsy", "魔", "极略三英", {
+			color: "#8B4A51",
+			image: `${lib.assetURL}extension/极略/image/other/jlsgsy.png`,
+		});
 		lib.namePrefix.set("极略SY", {
 			getSpan: () => {
 				const span = document.createElement("span"),
