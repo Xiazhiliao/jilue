@@ -3,25 +3,25 @@
 极略（`jilue`）是《[无名杀](https://github.com/libnoname/noname)》（Noname）的扩展包，收录「极略三国」系列的魔改与重制武将、技能和卡牌，包含 SK、SR、魂烈、三英、皮肤等武将包以及「七杀包」卡牌包。
 
 - 扩展名称：`极略`
-- 当前版本：见 [`info.json`](./info.json) 的 `version` 字段（当前为 `3.0.0000`）
+- 当前版本：见 [`info.json`](./info.json) 的 `version` 字段
 - 仓库地址：<https://github.com/Xiazhiliao/jilue>
 - 问题反馈：<https://github.com/Xiazhiliao/jilue/issues>
 - 开源协议：[LGPL-2.1](./LICENSE)
 
-> 扩展体积较大（约 200 MB，含 1374 个音频文件、320 个图片文件），首次导入或加载需要一些时间。
+> 扩展体积较大（约 200 MB），首次导入或加载需要一些时间。
 > 扩展默认附带七杀卡包与三英（SK三英）武将，不需要时请在游戏内关闭对应的卡牌包/武将包。
 
 ## 包含内容
 
 ### 武将包
 
-| 包 ID        | 游戏内名称 | 数量 | 说明                                                     |
-| ------------ | ---------- | ---- | -------------------------------------------------------- |
-| `jlsg_sk`    | SK武将     | 154  | 天罡、地煞、人杰、破军、阴阳、贪狼、将星、SP 等子分类    |
-| `jlsg_sr`    | SR武将     | 27   | 含突破与历代版本（可通过「技能替换」切换）               |
-| `jlsg_soul`  | 魂烈包     | 54   | 神势力及 SP 神武将                                       |
-| `jlsg_sy`    | SK三英     | 42   | 含挑战模式 Boss 与暴怒形态（成对出现）                   |
-| `jlsg_skpf`  | 极略皮肤   | 12   | SPF 系列武将                                             |
+| 包 ID        | 游戏内名称  | 说明                                                     |
+| ------------ | ---------- | -------------------------------------------------------- |
+| `jlsg_sk`    | SK武将     | 天罡、地煞、人杰、破军、阴阳、贪狼、将星、SP 等子分类    |
+| `jlsg_sr`    | SR武将     | 含突破与历代版本（可通过「技能替换」切换）               |
+| `jlsg_soul`  | 魂烈包     | 神势力及 SP 神武将                                       |
+| `jlsg_sy`    | SK三英     | 含挑战模式 Boss 与暴怒形态（成对出现）                   |
+| `jlsg_skpf`  | 极略皮肤   | 传说皮肤系列武将                                             |
 
 ### 卡牌包
 
@@ -58,7 +58,6 @@
 ### 方式二：手动放入扩展目录
 
 1. 将本仓库文件夹命名为 `极略`，放入无名杀 `noname.js` 同级的 `extension/` 目录下，确保存在 `extension/极略/extension.js` 与 `extension/极略/info.json`。
-   本机源码布局中的对应路径为 `...\resources\noname\apps\core\extension\极略`。
 2. 在「选项 → 通用」中开启「自动导入扩展」（默认关闭），重启游戏后进入「扩展」页启用「极略」；也可按方式一打包成 zip 导入。
 3. 手动修改源码或资源后，重启游戏（或刷新页面）即可重新加载。
 
@@ -98,7 +97,6 @@ async content(event, trigger, player) {
 	if (card) {
 		await player.gain({
 			cards: [card],
-			source: player,
 			animate: "draw",
 			gaintag: ["jlsg_demo"],
 		});
