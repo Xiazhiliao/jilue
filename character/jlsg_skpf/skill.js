@@ -342,7 +342,7 @@ const skills = {
 			},
 			globalFrom(from, to, current) {
 				return (
-					current +
+					current -
 					from.getStorage("jlsg_jdjg_xiaoji", {
 						e1: 0,
 						e2: 0,
