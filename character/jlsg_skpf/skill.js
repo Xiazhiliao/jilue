@@ -173,7 +173,10 @@ const skills = {
 		},
 		forced: true,
 		filter(event, player) {
-			let cards = event.getl(player)?.cards2;
+			if (!event.getl) {
+				return false;
+			}
+			let cards = event.getl(player)?.cards2 || [];
 			return cards.some(card => get.suit(card, player) == "heart");
 		},
 		async content(event, trigger, player) {
@@ -339,7 +342,7 @@ const skills = {
 			},
 			globalFrom(from, to, current) {
 				return (
-					current +
+					current -
 					from.getStorage("jlsg_jdjg_xiaoji", {
 						e1: 0,
 						e2: 0,
@@ -360,35 +363,33 @@ const skills = {
 			});
 			switch (subtype) {
 				case "equip1": {
-					storage.e1++;
-					player.setStorage(event.name, storage, true);
 					const result = await player
 						.chooseTarget("是否对一名其他角色造成1点伤害")
 						.set("filterTarget", lib.filter.notMe)
 						.set("ai", target => get.damageEffect(target, get.player(), get.player()))
 						.forResult();
 					if (result?.bool) {
+						storage.e1++;
+						player.setStorage(event.name, storage, true);
 						await result.targets[0].damage(1, player);
 					}
 					break;
 				}
 				case "equip2":
 				case "equip5": {
-					storage.e2++;
-					player.setStorage(event.name, storage, true);
 					const result = await player
 						.chooseBool("是否摸两张牌")
 						.set("ai", (event, player) => get.effect(player, { name: "draw" }, player, player) > 0)
 						.forResult();
 					if (result?.bool) {
+						storage.e2++;
+						player.setStorage(event.name, storage, true);
 						await player.draw(2);
 					}
 					break;
 				}
 				case "equip3":
 				case "equip4": {
-					storage.e3++;
-					player.setStorage(event.name, storage, true);
 					const chooseTarget1 = await player
 						.chooseTarget("是否弃置一名其他角色一张牌")
 						.set("filterTarget", (_, player, target) => {
@@ -399,6 +400,8 @@ const skills = {
 					if (chooseTarget1?.bool) {
 						const discardPlayerCard1 = await player.discardPlayerCard(chooseTarget1.targets[0], "he", 1).forResult();
 						if (discardPlayerCard1.bool) {
+							storage.e3++;
+							player.setStorage(event.name, storage, true);
 							const chooseTarget2 = await player
 								.chooseTarget("是否弃置一名其他角色一张牌")
 								.set("filterTarget", (_, player, target) => {
@@ -690,6 +693,22 @@ const skills = {
 		enable: "chooseToUse",
 		filter(event, player) {
 			let check = event.jlsg_spwq_wushuang;
+			if (check === undefined) {
+				// 联机端跳过 onChooseToUse，需以同样的次数规则回退判断
+				const num = player.getHistory("useCard", evt => {
+						if (evt.skill != "jlsg_spwq_wushuang") {
+							return false;
+						}
+						return evt.card.storage?.jlsg_spwq_wushuang_double;
+					}).length,
+					history = player.getHistory("useSkill", evt => {
+						if (evt.skill != "jlsg_spwq_wushuang") {
+							return false;
+						}
+						return !evt.targets;
+					}).length;
+				check = history <= num;
+			}
 			if (!check) {
 				return false;
 			}
@@ -715,7 +734,7 @@ const skills = {
 					}
 					return !evt.targets;
 				});
-			return history.length < num;
+			return history.length <= num;
 		},
 		viewAs() {
 			return {
@@ -794,8 +813,11 @@ const skills = {
 								}
 							})
 							.forResult();
-						if (result.bool && result.links) {
+						if (result?.bool && result.links?.length) {
 							event.result.cost_data = { choice: result.links };
+						} else {
+							// 未选定效果时不得进入 content，否则解构 cost_data 会抛错
+							event.result.bool = false;
 						}
 					}
 				},
@@ -803,10 +825,10 @@ const skills = {
 					if (!trigger.parent.jlsg_spwq_wushuang_damage) {
 						trigger.parent.jlsg_spwq_wushuang_damage = true;
 						trigger.parent.baseDamage *= 2;
-						trigger.parent.extraDamage *= 2;
+						trigger.parent.extraDamage = (trigger.parent.extraDamage || 0) * 2;
 					}
 					const target = trigger.target,
-						{ choice } = event.cost_data;
+						{ choice = [] } = event.cost_data || {};
 					if (choice.includes(0) && target.countCards("hej")) {
 						target.addTempSkill("jlsg_spwq_wushuang_lose");
 						await target.addToExpansion("log", "giveAuto", target.getCards("hej"), target).set("gaintag", ["jlsg_spwq_wushuang"]);
@@ -981,10 +1003,10 @@ const skills = {
 					await next;
 					let source =
 						other.hasHistory("sourceDamage", evt => {
-							return evt.getParent("useCard") == next;
+							return evt.num > 0 && evt.getParent("useCard") == next;
 						}) ||
 						turn.hasHistory("sourceDamage", evt => {
-							return evt.getParent("useCard") == next;
+							return evt.num > 0 && evt.getParent("useCard") == next;
 						});
 					if (!source || !player.hasStorage("jlsg_smdq_lijian_dying")) {
 						break;
@@ -1722,7 +1744,7 @@ const skills = {
 				await next;
 				await target.gain(card, "gain2");
 				const vcard = get.autoViewAs(card, []);
-				if (["basic", "trick"].includes(get.type(vcard)) && player.hasUseTarget(vcard, false, false)) {
+				if (player.hasUseTarget(vcard, false, false)) {
 					await player.chooseUseTarget(vcard, false, "nodistance");
 				}
 				function getStr(card) {
@@ -1754,7 +1776,7 @@ const skills = {
 				} = event;
 				await player.give(card, target);
 				const vcard = get.autoViewAs(card, []);
-				if (["basic", "trick"].includes(get.type(vcard)) && player.hasUseTarget(vcard, false, false)) {
+				if (player.hasUseTarget(vcard, false, false)) {
 					await player.chooseUseTarget(vcard, false, "nodistance");
 				}
 			},

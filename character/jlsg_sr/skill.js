@@ -1451,6 +1451,9 @@ const skills = {
 				audio: "jlsg_sheji",
 				trigger: { global: "damageSource" },
 				filter(event, player) {
+					if (event.num <= 0) {
+						return false;
+					}
 					if (!event.source?.isIn()) {
 						return false;
 					}
@@ -1820,9 +1823,7 @@ const skills = {
 			const [target] = event.targets;
 			const cards = target.getCards("h", card => get.suit(card) === "diamond");
 			// 描述要求“随机”选择一张可置入判定区的方片手牌
-			let card = cards
-				.filter(card => target.canAddJudge(get.autoViewAs({ name: "lebu" }, [card]), target))
-				.randomGet();
+			let card = cards.filter(card => target.canAddJudge(get.autoViewAs({ name: "lebu" }, [card]), target)).randomGet();
 			if (card) {
 				await target.addJudge(get.autoViewAs({ name: "lebu" }, [card]), [card]);
 				return;
@@ -1832,7 +1833,7 @@ const skills = {
 			if (!upgrade) {
 				return;
 			}
-			if (target.hasGainableCards("he", player)) {
+			if (target.hasGainableCards(player, "he")) {
 				await player.randomGain({ target });
 				await target.loseHp(1);
 			}
@@ -1952,7 +1953,7 @@ const skills = {
 			return get.unuseful3(card);
 		},
 		filterTarget(card, player, target) {
-			return target.hasSex("male");
+			return target != player && target.hasSex("male");
 		},
 		discard: false,
 		lose: false,
@@ -2017,7 +2018,7 @@ const skills = {
 			if (
 				event.card.name != "sha" ||
 				game.hasPlayer2(current => {
-					return current.hasHistory("damage", evt => evt.card === event.card);
+					return current.hasHistory("damage", evt => evt.num > 0 && evt.card === event.card);
 				})
 			) {
 				return false;
@@ -2101,6 +2102,9 @@ const skills = {
 		},
 		usable: 1,
 		filter(event, player, name) {
+			if (event.num <= 0) {
+				return false;
+			}
 			if (!event.source?.isIn() || !event.player.isIn() || event.source == event.player) {
 				return false;
 			}
@@ -2356,7 +2360,7 @@ const skills = {
 					await next;
 				}
 				let check = player.hasHistory("sourceDamage", evt => {
-					if (evt.card?.name != "huogong") {
+					if (evt.num <= 0 || evt.card?.name != "huogong") {
 						return false;
 					}
 					return evt.getParent("useCard") == next;
@@ -2387,6 +2391,9 @@ const skills = {
 				audio: "jlsg_zhouyan",
 				trigger: { source: "damageSource" },
 				filter(event, player) {
+					if (event.num <= 0) {
+						return false;
+					}
 					return event.card?.name == "huogong";
 				},
 				prompt(event, player) {
@@ -2827,7 +2834,7 @@ const skills = {
 					if (
 						game.hasPlayer2(current => {
 							return current.hasHistory("sourceDamage", evt => {
-								if (evt.card?.name != "sha") {
+								if (evt.num <= 0 || evt.card?.name != "sha") {
 									return false;
 								}
 								return evt.getParent("useCard") == trigger;
@@ -3180,7 +3187,7 @@ const skills = {
 				async cost(event, trigger, player) {
 					const target = trigger.respondTo[0];
 					event.result = await player
-						.chooseToDiscard(get.prompt("jlsg_youdi", target), [1, target.countCards("he")])
+						.chooseToDiscard(get.prompt("jlsg_youdi", target), "he", [1, target.countCards("he")])
 						.set("chooseonly", true)
 						.set("logSkill", [event.skill, target])
 						.set("ai", card => (get.event().check ? 4 - get.value(card) : 0))
@@ -3216,7 +3223,7 @@ const skills = {
 			if (player.countCards("h")) {
 				return false;
 			}
-			const evt = event.getl(player);
+			const evt = event.getl?.(player);
 			return evt?.player == player && evt?.hs?.length > 0;
 		},
 		frequent: true,
@@ -3274,6 +3281,7 @@ const skills = {
 			if (hs.length < used || !["sha", "wuzhong"].includes(name)) {
 				return false;
 			}
+			return true;
 		},
 		onChooseToUse(event) {
 			if (game.online) {
@@ -3897,6 +3905,9 @@ const skills = {
 		shaRelated: true,
 		trigger: { source: "damageSource" },
 		filter(event, player) {
+			if (event.num <= 0) {
+				return false;
+			}
 			return event.card?.name == "sha";
 		},
 		check(event, player) {
@@ -4696,7 +4707,7 @@ const skills = {
 				filter(event, player) {
 					const { checkUpgrade } = get.info("_jlsgsr_upgrade");
 					const upgrade = checkUpgrade(player, "jlsg_weiwo");
-					return upgrade && !player.hasHistory("damage");
+					return upgrade && !player.hasHistory("damage", evt => evt.num > 0);
 				},
 				prompt: "是否交换【帷幄】中的“若你有手牌”和“若你没有手牌”",
 				async content(event, trigger, player) {
@@ -5631,7 +5642,7 @@ const skills = {
 			}
 			const { checkUpgrade } = get.info("_jlsgsr_upgrade");
 			const upgrade = checkUpgrade(player, event.name);
-			if (!player.hasHistory("sourceDamage", evt => evt == next) || !card) {
+			if (!player.hasHistory("sourceDamage", evt => evt == next && evt.num > 0) || !card) {
 				if (upgrade) {
 					await player.recover();
 				}
@@ -5873,8 +5884,9 @@ const skills = {
 				const num = Number(result.links[0]),
 					[target] = result.targets;
 				if (num > 0) {
-					await target.recover(num);
+					// 先提升体力上限再回复，否则满体力目标回复被旧上限钳制导致体力未同步+1
 					await target.gainMaxHp(num);
+					await target.recover(num);
 				} else {
 					await target.loseHp(-num);
 					await target.loseMaxHp(-num);

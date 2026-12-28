@@ -413,7 +413,8 @@ const skills = {
 							if (get.owner(card) == target) {
 								return false;
 							}
-							return !["h", "e"].includes(get.position(card));
+							// 需转移的是手牌/装备区的弃牌，原写法取反导致 cards 恒空
+							return ["h", "e"].includes(get.position(card));
 						});
 						if (target.hasDiscardableCards(target, "he") && cards.length) {
 							await target.randomDiscard({ num: cards.length });
@@ -4725,8 +4726,8 @@ const skills = {
 			} else if (event.player != player && !event.targets.includes(player)) {
 				return false;
 			}
-			const targets = event.player == player ? event.targets : [player];
-			return !targets.some(target => target.hasHistory("damage", evt => evt.card == event.card));
+			// 描述为“此【杀】未造成伤害”，须检查整张杀的所有目标而非仅自己
+			return !event.targets.some(target => target.hasHistory("damage", evt => evt.card == event.card));
 		},
 		direct: true,
 		async content(event, trigger, player) {
@@ -5262,14 +5263,14 @@ const skills = {
 		frequent: true,
 		async content(event, trigger, player) {
 			let result;
-			if (!trigger.source.hasDiscardableCards(trigger.player, "he")) {
+			if (!trigger.source.hasDiscardableCards(trigger.player, "h")) {
 				result = { bool: false };
 			} else {
 				result = await trigger.source
 					.chooseToDiscard({
 						prompt: `${get.translation(player)}对你发动了“${get.translation(event.name)}”`,
-						prompt2: "弃置一张牌并展示所有手牌，或令此伤害-1",
-						position: "he",
+						prompt2: "展示所有手牌并弃置其中一张，或令此伤害-1",
+						position: "h",
 						ai(card) {
 							const { player, att, needsToDiscard } = get.event();
 							if (att < 0) {
@@ -6892,6 +6893,7 @@ const skills = {
 					})
 					.map(evt => evt.source)
 					.reverse()
+					.unique()
 					.slice(0, 3),
 				recover = game
 					.getAllGlobalHistory("changeHp", evt => {
@@ -7236,7 +7238,8 @@ const skills = {
 			let message = `<span style="color: ${["heart2", "diamond2"].includes(suit) ? "#631515" : "rgba(0,0,0,0.8)"}; font-size: 200%;">${get.translation(suit.slice(0, -1))}</span>`;
 			player.say(message);
 			game.log(player, "选择了", suit);
-			player.markAuto(event.name, [suit.slice(0, -1)]);
+			// 记录所声明的花色与对应阶段角色，避免多次发动累加数组导致花色比较失效
+			player.setStorage(event.name, { suit: suit.slice(0, -1), target: trigger.player }, true);
 		},
 		group: "jlsg_fushe_effect",
 		global: "jlsg_fushe_globalAI",
@@ -7246,18 +7249,21 @@ const skills = {
 					global: "phaseUseEnd",
 				},
 				filter(event, player) {
-					const suit = player.getStorage("jlsg_fushe", null);
-					if (!suit) {
-						return false;
-					}
-					return get.discarded().some(card => get.suit(card, false) == suit);
+					const info = player.getStorage("jlsg_fushe", null);
+					return info && event.player == info.target;
 				},
 				logTarget: "player",
 				forced: true,
 				async content(event, trigger, player) {
+					const info = player.getStorage("jlsg_fushe", null);
+					if (!info) {
+						return;
+					}
 					player.removeStorage("jlsg_fushe", true);
-					await trigger.player.damage();
-					await player.draw();
+					if (get.discarded().some(card => get.suit(card, false) == info.suit)) {
+						await trigger.player.damage();
+						await player.draw();
+					}
 				},
 			},
 			globalAI: {
@@ -7297,9 +7303,8 @@ const skills = {
 		enable: "phaseUse",
 		usable: 1,
 		filter(event, player) {
-			return game.hasPlayer(function (cur) {
-				return cur.isDamaged() && cur != player;
-			});
+			// 描述为“令一名已受伤的角色”，含自己，与 filterTarget/AI 一致
+			return game.hasPlayer(cur => cur.isDamaged());
 		},
 		filterTarget(card, player, target) {
 			return target.isDamaged();
@@ -7587,7 +7592,8 @@ const skills = {
 					return "basic";
 				})
 				.forResult();
-			const card = get.cardPile2(card => get.type(card) == result.control, "random");
+			// get.type 对延时锦囊返回 "delay"，按类别匹配须用 get.type2
+			const card = get.cardPile2(card => get.type2(card) == result.control, "random");
 			if (card) {
 				await player.showCards("秘计", card);
 				result = await player
@@ -7836,11 +7842,11 @@ const skills = {
 			player: "phaseJieshuBegin",
 		},
 		filter(event, player) {
-			return game.hasPlayer(p => p != player && (p.isTurnedOver() || p.isLinked()));
+			return game.hasPlayer(p => p.isTurnedOver() || p.isLinked());
 		},
 		check(event, player) {
 			let effect = 0;
-			for (const p of game.filterPlayer(p => p != player)) {
+			for (const p of game.filterPlayer()) {
 				if (p.isLinked()) {
 					effect += get.effect(p, { name: "shunshou" }, player, player);
 				}
@@ -7851,13 +7857,13 @@ const skills = {
 			return effect > 0;
 		},
 		async content(event, trigger, player) {
-			let targets = game.filterPlayer(current => current != player && current.isLinked());
+			let targets = game.filterPlayer(current => current.isLinked());
 			for (const target of targets) {
 				if (target.hasGainableCards(player, "he")) {
 					await player.gainPlayerCard({ target, position: "he", forced: true });
 				}
 			}
-			targets = game.filterPlayer(current => current != player && current.isTurnedOver());
+			targets = game.filterPlayer(current => current.isTurnedOver());
 			for (const target of targets) {
 				await target.damage();
 			}
@@ -8073,10 +8079,11 @@ const skills = {
 						await target.gain({ cards, animate: "gain2" });
 					}
 				} else if (result.control == "角色") {
-					const tagetx = game.filterPlayer(p => p != event.target && p.hasGainableCards(target, "he", c => get.suit(c) == suit)).randomGet();
+					// 描述要求“除其以外的随机一名角色”；竭心手动构造的事件无 event.target，须用局部 target
+					const tagetx = game.filterPlayer(p => p != target && p.hasGainableCards(target, "he", c => get.suit(c) == suit)).randomGet();
 					if (tagetx) {
 						const cards = tagetx.getGainableCards(target, "he", c => get.suit(c) == suit).randomGets(2);
-						await target.gain({ source: target, cards, animate: "giveAuto" });
+						await target.gain({ source: tagetx, cards, animate: "giveAuto" });
 					}
 				} else {
 					let validCards = Array.from(ui.cardPile.childNodes).filter(c => c.suit === suit);
@@ -10587,6 +10594,7 @@ const skills = {
 		async content(event, trigger, player) {
 			const { index } = event.cost_data || {};
 			event.targets.sortBySeat(_status.currentPhase);
+			let phaseTargets = event.targets;
 			if (index == 0) {
 				const lose_list = [],
 					map = await game.chooseAnyOL(event.targets, get.info(event.name).chooseToDiscard, [player]).forResult();
@@ -10600,15 +10608,18 @@ const skills = {
 					}
 				}
 				await game.loseAsync({ lose_list }).setContent("discardMultiple");
+				// “若如此做”仅对实际弃置牌的角色执行额外出牌阶段
+				phaseTargets = lose_list.map(i => i[0]);
 			} else {
 				await game.asyncDraw(event.targets);
 			}
-			await Promise.all(event.targets.map(target => target[index == 0 ? "phaseUse" : "phaseDiscard"]()));
+			await Promise.all(phaseTargets.map(target => target[index == 0 ? "phaseUse" : "phaseDiscard"]()));
 		},
 		chooseToDiscard(current, source, eventId) {
 			return current.chooseToDiscard({
 				prompt: `${get.translation(source)}对你发动了“掣政”，请弃置一张牌`,
 				prompt2: "然后你执行一个额外的出牌阶段",
+				position: "he",
 				forced: true,
 				chooseonly: true,
 			});
@@ -11632,8 +11643,9 @@ const skills = {
 	jlsg_faen: {
 		audio: "ext:极略/audio/skill:2",
 		trigger: { global: "turnOverEnd" },
-		frequent(event, player) {
-			return event.player == player;
+		frequent() {
+			// 描述为“当一名角色翻面后”，不限定法恩拥有者本人
+			return true;
 		},
 		check(event, player) {
 			return get.attitude(player, event.player) > 0;
@@ -11934,7 +11946,8 @@ const skills = {
 				await target.showCards(result.cards);
 				const [card] = result.cards;
 				const type = get.type2(card, target);
-				if (!player.hasDiscardableCards(player, "he")) {
+				// 描述为“弃置一张手牌”，后续 chooseToDiscard 默认也仅手牌区
+				if (!player.hasDiscardableCards(player, "h")) {
 					break;
 				}
 				result = await player
@@ -13485,7 +13498,9 @@ const skills = {
 				str += "的一个技能";
 			}
 			if (!Object.keys(list).length) {
-				str += "###<div class='center text'>（已经获得全部技能了）</div>";
+				// 无可获得技能时禁止发动，避免白白失去体力上限
+				event.result = { bool: false };
+				return;
 			}
 			const result = await player
 				.chooseBool(str)
@@ -15112,7 +15127,7 @@ const skills = {
 				}
 			} else if (name == "phaseAfter") {
 				return max >= num && (event.skill == "jlsg_xinghan" || (num == 0 && !event.skill));
-			} else if (name == "changeSkillsAfter") {
+			} else if (name == "changeSkillsEnd") {
 				if (game.getExtensionConfig("极略", "jlsgsk_wanniangongzhu") === "false" && event.addSkill?.length) {
 					return true;
 				}
@@ -15980,7 +15995,7 @@ const skills = {
 						evt.result = {
 							bool: true,
 							card: cardx,
-							cards: card,
+							cards: [card],
 							targets: result.targets,
 						};
 					} else {
@@ -17424,7 +17439,8 @@ const skills = {
 				if (!get.tag(card, "natureDamage") && get.tag(card, "damage")) {
 					continue;
 				}
-				if (event.filterCard?.(card, event.player, event)) {
+				// phaseUse 的 chooseToUse 事件通常无 filterCard，缺失时不应恒判为不可用
+				if (!event.filterCard || event.filterCard(card, event.player, event)) {
 					return true;
 				}
 			}
@@ -17441,7 +17457,7 @@ const skills = {
 					if (!get.tag(card, "natureDamage") && get.tag(card, "damage")) {
 						continue;
 					}
-					if (event.filterCard?.(card, event.player, event)) {
+					if (!event.filterCard || event.filterCard(card, event.player, event)) {
 						list.push(["trick", "", name]);
 					}
 				}
@@ -17841,8 +17857,7 @@ const skills = {
 				targets = [player, trigger.player]
 					.unique()
 					.filter(p => p.isIn())
-					.sortBySeat(_status.currentPhase),
-				{ canUse } = get.info(event.skill);
+					.sortBySeat(_status.currentPhase);
 			card = get.autoViewAs({ ...card, cards: [], isCard: true }, []);
 			event.result = await player
 				.chooseBool()
@@ -17864,7 +17879,7 @@ const skills = {
 						if (card.name != "sha") {
 							return player.canUse(card, current, false);
 						}
-						return canUse(card, player, current);
+						return lib.jlsg.canUse(player, card, current, false);
 					})
 				)
 				.forResult();
@@ -17873,10 +17888,9 @@ const skills = {
 			}
 		},
 		async content(event, trigger, player) {
-			let {
-					cost_data: { targets, card },
-				} = event,
-				{ canUse } = get.info(event.name);
+			const {
+				cost_data: { targets, card },
+			} = event;
 			targets = targets.filter(current => {
 				if (!current.isIn()) {
 					return false;
@@ -17884,7 +17898,7 @@ const skills = {
 				if (card.name != "sha") {
 					return player.canUse(card, current, false);
 				}
-				return canUse(card, player, current);
+				return lib.jlsg.canUse(player, card, current, false);
 			});
 			if (targets.length) {
 				await player.useCard(card, targets);
@@ -19491,12 +19505,12 @@ const skills = {
 					refinish = true;
 					trigger.parent.finished = false;
 				}
-				for (const i in targets) {
+				for (let i = 0; i < targets.length; i++) {
 					const target = targets[i];
 					const next = target.damage();
 					event.next.remove(next);
-					for (let i in args) {
-						next[i] = args[i];
+					for (let k in args) {
+						next[k] = args[k];
 					}
 					let tarIndex = i + 1;
 					let index = trigger.parent.next.indexOf(trigger) + tarIndex;
@@ -20285,7 +20299,8 @@ const skills = {
 			return event.player != player && event.player.isIn() && !event.player.inRange(player) && skills.some(sk => !gain.includes(sk));
 		},
 		async cost(event, trigger, player) {
-			let skills = event.player.getSkills(null, false, true).filter(sk => {
+			// 描述为“你将一个其他技能交给该角色”，须从士燮自身技能中选择
+			let skills = player.getSkills(null, false, true).filter(sk => {
 				if (sk == "jlsg_lixia") {
 					return false;
 				}
@@ -20617,7 +20632,7 @@ const skills = {
 									const { links: skills } = await player
 										.chooseButton({
 											forced: true,
-											createDialog: [`令${get.translation(target)}获得你储备技能中的一个技能`, [skillList.map(sk => [sk, `${get.translation(sk)}:${get.skillInfoTranslation(sk)}`]), "textbutton"]],
+											createDialog: [`令${get.translation(target)}获得你储备技能中的一个技能`, [now.map(sk => [sk, `${get.translation(sk)}:${get.skillInfoTranslation(sk)}`]), "textbutton"]],
 										})
 										.forResult();
 									if (skills?.length) {
@@ -20668,7 +20683,7 @@ const skills = {
 			event.result = await player
 				.chooseCard({
 					prompt: `弃置一张手牌防止此伤害，然后若以此法弃置的牌为黑桃，你可以令${get.translation(trigger.source)}失去一个技能，该角色于其下个回合开始时获得之`,
-					position: "he",
+					position: "h",
 					filterCard: lib.filter.cardDiscardable,
 				})
 				.forResult();
@@ -20853,7 +20868,8 @@ const skills = {
 			if (choice === "自己获得") {
 				await player.gain({ cards, source: target, animate: "giveAuto", log: true });
 			} else {
-				await target.lose({ cards, position: ui.cardPile, insert: true });
+				// lose 对象参数只识别 insert_card；insert 仅用于位置参数形式
+				await target.lose({ cards, position: ui.cardPile, insert_card: true });
 				game.log(player, "将", cards, "置于牌堆顶");
 			}
 			if (target.isIn()) {
