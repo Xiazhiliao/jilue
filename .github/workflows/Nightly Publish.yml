@@ -40,40 +40,74 @@ jobs:
                     echo "updated=true" >> "$GITHUB_OUTPUT"
                   fi
 
-            - name: Package extension
+            - name: Collect changed files
+              id: diff
               if: steps.detect.outputs.updated == 'true'
+              shell: bash
+              run: |
+                  git fetch --depth=1 origin main:refs/remotes/origin/main
+
+                  # 仅取 PR-Branch 相对 main 新增（A）与修改（M）的文件，保留相对路径
+                  git diff --no-renames --name-only --diff-filter=AM origin/main HEAD > .changed-files.raw
+
+                  # 剔除开发相关文件，得到最终差异清单
+                  : > .changed-files
+                  while IFS= read -r file; do
+                    [ -z "$file" ] && continue
+                    case "$file" in
+                      .github/*|.gitignore|depack.py) continue ;;
+                    esac
+                    printf '%s\n' "$file" >> .changed-files
+                  done < .changed-files.raw
+
+                  COUNT="$(wc -l < .changed-files | tr -d ' ')"
+                  echo "count=${COUNT}" >> "$GITHUB_OUTPUT"
+                  if [ "$COUNT" -eq 0 ]; then
+                    echo "PR-Branch 与 main 之间没有新增或修改的差异文件，跳过打包与上传。"
+                    echo "has_changes=false" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "检测到 ${COUNT} 个差异文件："
+                    cat .changed-files
+                    echo "has_changes=true" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - name: Report empty diff
+              if: steps.detect.outputs.updated == 'true' && steps.diff.outputs.has_changes == 'false'
+              run: |
+                  {
+                    echo "## Nightly Publish"
+                    echo
+                    echo "PR-Branch（${{ steps.detect.outputs.sha }}）与 main 之间没有新增或修改的差异文件，本次未生成测试包，仅记录检测状态。"
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Package changed files
+              if: steps.detect.outputs.updated == 'true' && steps.diff.outputs.has_changes == 'true'
               run: |
                   mkdir -p dist output
-                  # 导出已跟踪文件并剔除开发文件，得到可直接导入无名杀的扩展目录
-                  git archive --format=tar HEAD | tar -x -C dist
-                  rm -rf dist/.github dist/.gitignore dist/depack.py
-
-            - name: Verify package
-              if: steps.detect.outputs.updated == 'true'
-              run: |
-                  test -f dist/extension.js
-                  test -f dist/info.json
-                  test -f dist/extension.css
-                  test -f dist/main/precontent.js
-                  test -f dist/main/content.js
-                  test -d dist/character
-                  test -d dist/card
-                  node -e "const info = require('./dist/info.json'); if (info.name !== '极略') { console.error('info.json 的 name 必须为 极略'); process.exit(1); } console.log('扩展名:', info.name, '版本:', info.version);"
+                  COUNT=0
+                  while IFS= read -r file; do
+                    [ -z "$file" ] && continue
+                    mkdir -p "dist/$(dirname "$file")"
+                    cp -p "$file" "dist/$file"
+                    test -f "dist/$file" || { echo "差异文件复制失败: $file"; exit 1; }
+                    COUNT=$((COUNT + 1))
+                  done < .changed-files
+                  echo "已按原相对路径打包 ${COUNT} 个差异文件。"
 
             - name: Resolve Nightly Metadata
               id: info
-              if: steps.detect.outputs.updated == 'true'
+              if: steps.detect.outputs.updated == 'true' && steps.diff.outputs.has_changes == 'true'
               shell: bash
               run: |
                   BUILD_TIME="$(TZ=Asia/Shanghai date --iso-8601=seconds)"
                   BUILD_DATE="${BUILD_TIME%%T*}"
-                  VERSION="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('dist/info.json', 'utf8')).version)")"
+                  VERSION="$(node -e "const info = JSON.parse(require('fs').readFileSync('info.json', 'utf8')); if (info.name !== '极略') { console.error('info.json 的 name 必须为 极略'); process.exit(1); } process.stdout.write(info.version)")"
                   echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
                   echo "date=${BUILD_DATE//-/}" >> "$GITHUB_OUTPUT"
                   echo "build_time=${BUILD_TIME}" >> "$GITHUB_OUTPUT"
 
             - name: Create zip package
-              if: steps.detect.outputs.updated == 'true'
+              if: steps.detect.outputs.updated == 'true' && steps.diff.outputs.has_changes == 'true'
               env:
                   VERSION: ${{ steps.info.outputs.version }}
                   DATE: ${{ steps.info.outputs.date }}
@@ -82,7 +116,7 @@ jobs:
                   zip -r -q "../output/极略-${VERSION}-nightly-${DATE}.zip" .
 
             - name: Upload Nightly Artifact
-              if: steps.detect.outputs.updated == 'true'
+              if: steps.detect.outputs.updated == 'true' && steps.diff.outputs.has_changes == 'true'
               uses: actions/upload-artifact@v7
               with:
                   name: 极略测试包-${{ steps.info.outputs.date }}
@@ -97,6 +131,7 @@ jobs:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   TARGET_SHA: ${{ steps.detect.outputs.sha }}
                   BUILD_TIME: ${{ steps.info.outputs.build_time }}
+                  COUNT: ${{ steps.diff.outputs.count }}
               run: |
                   git config --global user.name "github-actions[bot]"
                   git config --global user.email "github-actions[bot]@users.noreply.github.com"
@@ -105,10 +140,11 @@ jobs:
                   git checkout --orphan nightly-state
                   git reset --hard
                   rm -rf *
+                  rm -f .changed-files .changed-files.raw
 
                   printf '%s\n' "$TARGET_SHA" > .nightly-commit
-                  printf '{\n\t"commit": "%s",\n\t"buildTime": "%s"\n}\n' "$TARGET_SHA" "$BUILD_TIME" > .nightly-meta.json
+                  printf '{\n\t"commit": "%s",\n\t"buildTime": "%s",\n\t"diffCount": %s\n}\n' "$TARGET_SHA" "${BUILD_TIME:-unknown}" "${COUNT:-0}" > .nightly-meta.json
 
                   git add -f .nightly-commit .nightly-meta.json
-                  git commit -m "Record nightly publish from $TARGET_SHA"
+                  git commit -m "Record nightly publish from $TARGET_SHA (${COUNT:-0} changed files)"
                   git push -f origin nightly-state

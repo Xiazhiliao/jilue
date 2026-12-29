@@ -18,16 +18,15 @@ let old_jlsg_qs = {
 					})
 					.set("ai", function (card) {
 						const player = get.player();
-						if (card.name == "tao") {
+						// 体力为1时失去体力即濒死，任何红牌（含桃）都应优先弃置保命
+						if (player.hp <= 1) {
+							return 15 - get.value(card, player);
+						}
+						// 体力充裕时保留桃，以及濒危时的酒，宁可失去1点体力
+						if (card.name == "tao" || (card.name == "jiu" && player.hp <= 2)) {
 							return -10;
 						}
-						if (card.name == "jiu" && player.hp == 1) {
-							return -10;
-						}
-						if (player.hp == 1) {
-							return 15 - get.value(card);
-						}
-						return 8 - get.value(card);
+						return 8 - get.value(card, player);
 					})
 					.set("prompt2", "太平要术：弃置一张红色手牌，否则失去1点体力")
 					.forResult();
@@ -38,10 +37,16 @@ let old_jlsg_qs = {
 			ai: {
 				basic: {
 					equipValue(card, player) {
-						if (player.countCards("h", { color: "red" }) < 1) {
+						// 置入需弃一张红手牌或失去1点体力，按手牌与体力状况折算代价
+						if (player.countVCards("e", "jlsgqs_taipingyaoshu")) {
 							return 1;
 						}
-						return 6;
+						const reds = player.getCards("h", { color: "red" });
+						if (!reds.length) {
+							return player.hp <= 1 ? -2 : 1.5;
+						}
+						const bestCost = Math.max(...reds.map(c => get.value(c, player)));
+						return Math.max(1.5, 7 - bestCost * 0.5 + (player.isDamaged() ? 1 : 0));
 					},
 				},
 			},
@@ -93,12 +98,20 @@ let old_jlsg_qs = {
 				},
 				result: {
 					target(player, target) {
-						let eff = target.countCards("h") + 1;
+						// 判定不为方片(3/4)生效，弃的是目标下个出牌阶段开始时的可弃置手牌一半
+						if (target.hasSkillTag("noh") || target.hasSkillTag("nodiscard")) {
+							return 0;
+						}
+						const num = target.countDiscardableCards(target, "h");
+						if (!num) {
+							return 0;
+						}
+						let eff = Math.ceil(num / 2) * 0.75;
 						if (target.hasJudge("bingliang") || target.hasJudge("caomu")) {
-							eff = Math.max(0, eff - 1.5);
+							eff *= 0.6; // 断粮/草木减摸牌，手牌少，弃牌收益降低
 						}
 						if (target.hasJudge("lebu")) {
-							eff /= 4;
+							eff *= 0.25; // 乐不思蜀跳过出牌阶段，不会触发弃牌
 						}
 						return -eff;
 					},
@@ -133,22 +146,17 @@ let old_jlsg_qs = {
 					.set("prompt2", `${get.translation(player)}对你使用【欲擒故纵】`)
 					.set("ai", function () {
 						const { player, target } = get.event().getParent();
-						if (get.attitude(target, player) > 5) {
+						if (get.attitude(target, player) > 0) {
 							return "获得你两张牌";
 						}
-						if (get.damageEffect(target, player, target, "fire") > 0) {
+						if (target.hasSkillTag("nofire") || target.hasSkillTag("nodamage") || target.hasSkillTag("notrick")) {
 							return "对你造成伤害";
 						}
-						if (target.countCards("h", "tao")) {
-							return "对你造成伤害";
-						}
-						if (target.countCards("h", "jiu") && target.hp == 1) {
-							return "对你造成伤害";
-						}
-						if (target.hp == 1) {
-							return "获得你两张牌";
-						}
-						return "对你造成伤害";
+						// 比较交出两张手牌与承受1点火伤的代价（/10 归一）；桃/梅可救濒死，降低受伤顾虑
+						const giveHarm = (-get.effect(player, { name: "draw" }, player, target) / 10) * 2;
+						const saves = target.countCards("h", card => get.name(card) == "tao" || get.name(card) == "jlsgqs_mei");
+						const damageHarm = -get.damageEffect(target, player, target, "fire") / 10 - (saves ? 2 : 0);
+						return giveHarm <= damageHarm ? "获得你两张牌" : "对你造成伤害";
 					})
 					.forResult();
 				if (control == "获得你两张牌") {
@@ -178,27 +186,17 @@ let old_jlsg_qs = {
 				},
 				result: {
 					target(player, target) {
-						if (target.hasSkillTag("nofire")) {
-							return 0;
-						} else if (target.hasSkillTag("nodamage")) {
-							return 0;
-						} else if (target.hasSkillTag("notrick")) {
-							return 0;
+						// 内在收益（正=目标受益）：先摸一(+1)，再在交两张牌与受1点火伤中取较轻代价；/10 归一
+						const draw = get.effect(target, { name: "draw" }, player, target) / 10;
+						if (target.hasSkillTag("nofire") || target.hasSkillTag("nodamage") || target.hasSkillTag("notrick")) {
+							return draw;
 						}
-						if (player == target) {
-							return -2;
+						if (target.countGainableCards(player, "h") < 2) {
+							return draw + get.damageEffect(target, player, target, "fire") / 10;
 						}
-						let nh = target.countCards("h");
-						if (nh > 2) {
-							return -0.5;
-						}
-						if (nh == 1) {
-							return -1;
-						}
-						if (nh == 1 && target.hp == 1) {
-							return -2;
-						}
-						return -0.8;
+						const giveHarm = (-get.effect(player, { name: "draw" }, player, target) / 10) * 2;
+						const damageHarm = -get.damageEffect(target, player, target, "fire") / 10;
+						return draw - Math.min(giveHarm, damageHarm);
 					},
 				},
 				tag: {
@@ -231,13 +229,12 @@ let old_jlsg_qs = {
 					.set("ai", (event, player) => {
 						const { target } = get.event(),
 							{ indexedData: vcard } = event;
-						const es = target.getGainableCards(player, "e");
-						return es.some(card => {
-							if (vcard.cards?.length) {
-								return get.value(vcard.cards, player) <= get.value(card, player);
-							}
-							return true;
-						});
+						// 仅对敌方交换装备，且换入的装备价值需高于让出的【七星宝刀】
+						if (get.attitude(player, target) >= 0) {
+							return false;
+						}
+						const cost = vcard.cards?.length ? get.value(vcard.cards, player) : 4;
+						return target.getGainableCards(player, "e").some(card => get.value(card, player) > cost);
 					})
 					.set("target", trigger.target)
 					.forResult();
@@ -285,7 +282,11 @@ let old_jlsg_qs = {
 					.chooseTarget((card, player, target) => player != target)
 					.set("createDialog", ["是否发动【袖箭】", vcard.cards.length ? vcard.cards : "虚拟牌"])
 					.set("ai", function (target) {
-						return get.damageEffect(target, get.player(), get.player());
+						const player = get.player();
+						if (get.attitude(player, target) >= 0) {
+							return -10;
+						}
+						return get.damageEffect(target, player, player) + (target.hp <= 1 ? 2 : 0);
 					})
 					.forResult();
 				if (event.result?.bool) {
@@ -488,29 +489,17 @@ let old_jlsg_qs = {
 						return lib.filter.cardDiscardable.apply(this, arguments);
 					})
 					.set("ai", card => {
-						const { check, player } = get.event();
-						if (check) {
-							return 0;
-						} else if (card.name == "tao") {
-							return -10;
-						} else if (player.hp == 1) {
-							if (card.name == "jiu") {
-								return -10;
-							}
-							return 15 - get.value(card);
+						const player = get.player();
+						// 体力为1时失去体力会濒死，任何基本牌都应弃置保命
+						if (player.hp <= 1) {
+							return 15 - get.value(card, player);
 						}
-						return 8 - get.value(card);
+						// 体力充裕时保留桃，以及濒危时的酒，宁可失去1点体力
+						if (card.name == "tao" || (card.name == "jiu" && player.hp <= 2)) {
+							return -10;
+						}
+						return 8 - get.value(card, player);
 					})
-					.set(
-						"check",
-						(function () {
-							const loseEff = get.effect(player, { name: "losehp" }, player, player);
-							if (loseEff > 0) {
-								return true;
-							}
-							return false;
-						})()
-					)
 					.forResult();
 				if (!result.bool) {
 					await player.loseHp(1);
@@ -567,17 +556,11 @@ let old_jlsg_qs = {
 				order: 9,
 				result: {
 					target(player, target) {
-						let att = get.attitude(player, target);
-						if (target.countCards("h") >= 4) {
+						// 返回对目标的内在收益（正=受益，摸一约+1），/10 归一后由引擎按态度换算
+						if (target.hasSkillTag("nogain") || target.countCards("h") >= 4) {
 							return 0;
 						}
-						if (target.countCards("h") == 0 && att > 0) {
-							return 2;
-						}
-						let num = target.countCards("h");
-						if (att > 0) {
-							return att - num;
-						}
+						return get.effect(target, { name: "draw" }, player, target) / 10;
 					},
 				},
 			},
@@ -650,30 +633,33 @@ let old_jlsg_qs = {
 			ai: {
 				basic: {
 					order(card, player) {
-						return get.order({ name: "tao" }, player) - 0.5;
+						// 濒死救援时略早于【桃】，出牌阶段则作为高价值补牌/回复牌优先使用
+						if (_status.event.type == "dying") {
+							return get.order({ name: "tao" }, player) - 0.5;
+						}
+						return 5.5;
 					},
 					useful: [8, 6.5],
 					value: [8, 6.5],
 				},
 				result: {
 					target(player, target) {
-						if (target.hp == target.maxHp && target.hp == 1) {
-							return 0;
-						}
-						var nh = target.countCards("h");
-						var keep = false;
+						const tri = _status.event.getTrigger();
+						const nh = target.countCards("h");
+						let keep = false;
 						if (nh <= target.hp) {
 							keep = true;
 						} else if (nh == target.hp + 1 && target.hp >= 2 && target.countCards("h", "tao") <= 1) {
 							keep = true;
 						}
-						var mode = get.mode();
-						if (target.hp >= 2 && keep && target.hasFriend()) {
+						const mode = get.mode();
+						// 濒死保留判断沿用【桃】；出牌阶段【梅】无论如何都能摸二或回血，不应因此弃用
+						if (tri?.name == "dying" && target.hp >= 2 && keep && target.hasFriend()) {
 							if (target.hp > 2) {
 								return 0;
 							}
 							if (target.hp == 2) {
-								for (var i = 0; i < game.players.length; i++) {
+								for (let i = 0; i < game.players.length; i++) {
 									if (target != game.players[i] && get.attitude(target, game.players[i]) >= 3) {
 										if (game.players[i].hp <= 1) {
 											return 0;
@@ -688,17 +674,16 @@ let old_jlsg_qs = {
 						if (target.hp < 0 && target != player && target.identity != "zhu") {
 							return 0;
 						}
-						var att = get.attitude(player, target);
+						const att = get.attitude(player, target);
 						if (att < 3 && att >= 0 && player != target) {
 							return 0;
 						}
-						var tri = _status.event.getTrigger();
 						if (mode == "identity" && player.identity == "fan" && target.identity == "fan") {
 							if (tri && tri.name == "dying" && tri.source && tri.source.identity == "fan" && tri.source != target) {
-								var num = 0;
+								let num = 0;
 								for (let aplayer of game.players) {
 									if (aplayer.identity == "fan") {
-										num += aplayer.countCards("h", "tao");
+										num += aplayer.countCards("h", card => get.name(card) == "tao" || get.name(card) == "jlsgqs_mei");
 										if (num > 2) {
 											return 2;
 										}
@@ -718,7 +703,10 @@ let old_jlsg_qs = {
 						if (mode == "stone" && target.isMin() && player != target && tri && tri.name == "dying" && player.side == target.side && tri.source != target.getEnemy()) {
 							return 0;
 						}
-						return 2;
+						if (target.hp <= 1 && target.isDamaged()) {
+							return get.recoverEffect(target, player, target) / 10;
+						}
+						return target.hasSkillTag("nogain") ? 0 : (get.effect(target, { name: "draw" }, player, target) / 10) * 2;
 					},
 				},
 				tag: {
@@ -798,25 +786,21 @@ let old_jlsg_qs = {
 				},
 				result: {
 					target(player, target) {
-						if (target.hp == target.maxHp) {
+						// 内在收益（正=目标受益）：双方满血或己方能弃高点低值牌自行回血时价值低
+						if (target.hp == target.maxHp && player.hp == player.maxHp) {
 							return 0;
 						}
-						if (player.hp == player.maxHp) {
-							return 0;
-						}
-						if (target.hp == 1) {
-							return 2;
-						}
-						let hs = player.countCards("h"),
-							bool = false;
-						for (let i = 0; i < hs.length; i++) {
-							if (hs[i].number >= 9 && get.value(hs[i]) < 7) {
-								bool = true;
-								break;
+						// 仅统计可弃手牌，每张牌只算一次 get.value；以相对均值近似目标展示牌，未模拟目标 AI 挑点数策略
+						const items = player.getCards("h", card => lib.filter.cardDiscardable(card, player)).map(card => ({ card, value: get.value(card, player) }));
+						if (player.isDamaged() && items.length) {
+							const avgNum = items.reduce((sum, item) => sum + (item.card.number || 0), 0) / items.length;
+							const avgVal = items.reduce((sum, item) => sum + item.value, 0) / items.length;
+							if (items.some(item => item.card.number > avgNum && item.value < avgVal)) {
+								return 0;
 							}
 						}
-						if (!bool) {
-							return get.recoverEffect(target);
+						if (target.isDamaged()) {
+							return (get.recoverEffect(target, player, target) / 10) * (target.hp == 1 ? 1.5 : 1);
 						}
 						return 0;
 					},
@@ -844,32 +828,31 @@ let old_jlsg_qs = {
 			},
 			ai: {
 				basic: {
-					order: 6.5,
+					order(card, player) {
+						// 友方濒危或手牌短缺时优先使用，否则留待关键时机
+						const need = game.hasPlayer(current => current !== player && get.attitude(player, current) > 0 && ((current.hp <= 1 && current.isDamaged()) || current.countCards("h") <= 1));
+						return need ? 7 : 5;
+					},
 					useful: 4,
 					value: 10,
 				},
-				wuxie(target, card, player, viewer) {
-					if (get.attitude(viewer, target) < 0 && target.hp == 1) {
-						if (Math.random() < 0.7) {
-							return 1;
-						}
-						return 0;
+				wuxie(target, card, player, viewer, state) {
+					// 与引擎默认无懈评分一致，并保留立场不明(<3)时不发动的过滤
+					if (!target || Math.abs(get.attitude(viewer, target)) < 3) {
+						return;
 					}
+					return -get.effect(target, card, player, viewer) * state;
 				},
 				result: {
 					target(player, target) {
-						if (target.hp == 1) {
-							return 2;
+						// 内在收益（正=目标受益）：体力为1且已受伤回复1点(+1.5)，否则摸两张(+2)；/10 归一
+						if (target.hp <= 1 && target.isDamaged()) {
+							return get.recoverEffect(target, player, target) / 10 + (target.isDying() ? 2 : 0);
 						}
-						if (get.mode() == "identity") {
-							if (target.isZhu && target.hp <= 1) {
-								return 10;
-							}
+						if (target.hasSkillTag("nogain")) {
+							return 0;
 						}
-						if (target.countCards("h") < 1) {
-							return 1.5;
-						}
-						return 1;
+						return (get.effect(target, { name: "draw" }, player, target) / 10) * 2;
 					},
 				},
 				tag: {

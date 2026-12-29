@@ -1384,12 +1384,15 @@ const skills = {
 				hs = player.getCards("h"),
 				equip1 = player.getCards("e", card => get.subtype(card) == "equip1");
 			if (upgrade && hs.length) {
+				let allEnabled = true;
 				for (let card of hs) {
 					if (game.checkMod(card, player, "unchanged", "cardEnabled2", player) === false) {
-						return false;
+						allEnabled = false;
+						break;
 					}
 				}
-				if (event.filterCard(get.autoViewAs({ name: "sha", cards: hs, isCard: false }, hs), player, event)) {
+				// 有手牌被禁用时仅否决“所有手牌”分支，仍可继续判定装备区武器
+				if (allEnabled && event.filterCard(get.autoViewAs({ name: "sha", cards: hs, isCard: false }, hs), player, event)) {
 					return true;
 				}
 			}
@@ -1413,7 +1416,8 @@ const skills = {
 			const { checkUpgrade } = get.info("_jlsgsr_upgrade");
 			const upgrade = checkUpgrade(player, "jlsg_sheji");
 			if (upgrade) {
-				return [1, player.countCards("h")];
+				// 无手牌时仍可选装备区武器，上限不能低于下限 1
+				return [1, Math.max(1, player.countCards("h"))];
 			}
 			return [1, 1];
 		},
@@ -1447,6 +1451,9 @@ const skills = {
 				audio: "jlsg_sheji",
 				trigger: { global: "damageSource" },
 				filter(event, player) {
+					if (event.num <= 0) {
+						return false;
+					}
 					if (!event.source?.isIn()) {
 						return false;
 					}
@@ -1623,8 +1630,19 @@ const skills = {
 		selectTarget: [2, Infinity],
 		filterTarget(card, player, target) {
 			card ??= get.autoViewAs({ name: "juedou", isCard: true, storage: { nowuxie: true } }, []);
-			return game.hasPlayer(current => target.canUse(card, current, false, false));
+			if (!ui.selected.targets?.length) {
+				return game.hasPlayer(current => target.canUse(card, current, false, false) && current.canUse(card, target, false, false));
+			}
+			const targets = ui.selected.targets.concat([target]).sortBySeat(player);
+			for (const targetx of targets) {
+				const targetsx = targets.slice().sortBySeat(targetx);
+				if (!targetx.canUse(card, targetsx[1], false, false)) {
+					return false;
+				}
+			}
+			return true;
 		},
+		complexTarget: true,
 		selectTargetAi(event, player) {
 			const evt = event || _status.event;
 			const cache = evt?.getTempCache?.("jlsg_shujian", "targets");
@@ -1804,7 +1822,8 @@ const skills = {
 		async content(event, trigger, player) {
 			const [target] = event.targets;
 			const cards = target.getCards("h", card => get.suit(card) === "diamond");
-			let card = cards.find(card => target.canAddJudge(get.autoViewAs({ name: "lebu" }, [card]), target));
+			// 描述要求“随机”选择一张可置入判定区的方片手牌
+			let card = cards.filter(card => target.canAddJudge(get.autoViewAs({ name: "lebu" }, [card]), target)).randomGet();
 			if (card) {
 				await target.addJudge(get.autoViewAs({ name: "lebu" }, [card]), [card]);
 				return;
@@ -1814,7 +1833,7 @@ const skills = {
 			if (!upgrade) {
 				return;
 			}
-			if (target.hasGainableCards("he", player)) {
+			if (target.hasGainableCards(player, "he")) {
 				await player.randomGain({ target });
 				await target.loseHp(1);
 			}
@@ -1827,11 +1846,11 @@ const skills = {
 					}
 					const { checkUpgrade } = get.info("_jlsgsr_upgrade");
 					const upgrade = checkUpgrade(player, "jlsg_manwu");
-					target.storage.jlsg_manwu_check = true;
+					target.setStorage("jlsg_manwu_check", true);
 					const lebu = get.effect(player, get.autoViewAs({ name: "lebu" }, "unsure"), player) / 10,
 						shunshou = get.effect(player, { name: "shunshou_copy2" }, target) / 10,
 						losHp = get.effect(player, { name: "losehp" }, target) / 10;
-					delete target.storage.jlsg_manwu_check;
+					target.removeStorage("jlsg_manwu_check");
 					if (player.hasCards("h", card => get.suit(card) === "diamond")) {
 						return [1, 0, 1, lebu];
 					} else if (upgrade) {
@@ -1934,7 +1953,7 @@ const skills = {
 			return get.unuseful3(card);
 		},
 		filterTarget(card, player, target) {
-			return target.hasSex("male");
+			return target != player && target.hasSex("male");
 		},
 		discard: false,
 		lose: false,
@@ -1999,7 +2018,7 @@ const skills = {
 			if (
 				event.card.name != "sha" ||
 				game.hasPlayer2(current => {
-					return current.hasHistory("damage", evt => evt.card === event.card);
+					return current.hasHistory("damage", evt => evt.num > 0 && evt.card === event.card);
 				})
 			) {
 				return false;
@@ -2083,6 +2102,9 @@ const skills = {
 		},
 		usable: 1,
 		filter(event, player, name) {
+			if (event.num <= 0) {
+				return false;
+			}
 			if (!event.source?.isIn() || !event.player.isIn() || event.source == event.player) {
 				return false;
 			}
@@ -2158,7 +2180,7 @@ const skills = {
 			if (!event.filterCard(tao, player, event)) {
 				return false;
 			}
-			return (player.canAddJudge("bingliang") && player.countCards("h", card => get.suit(card) == "club")) || (player.canAddJudge("lebu") && player.countCards("h", card => get.suit(card) == "diamond"));
+			return (player.canAddJudge("bingliang") && player.countCards("he", card => get.suit(card) == "club")) || (player.canAddJudge("lebu") && player.countCards("he", card => get.suit(card) == "diamond"));
 		},
 		viewAs: "tao",
 		position: "he",
@@ -2338,7 +2360,7 @@ const skills = {
 					await next;
 				}
 				let check = player.hasHistory("sourceDamage", evt => {
-					if (evt.card?.name != "huogong") {
+					if (evt.num <= 0 || evt.card?.name != "huogong") {
 						return false;
 					}
 					return evt.getParent("useCard") == next;
@@ -2369,6 +2391,9 @@ const skills = {
 				audio: "jlsg_zhouyan",
 				trigger: { source: "damageSource" },
 				filter(event, player) {
+					if (event.num <= 0) {
+						return false;
+					}
 					return event.card?.name == "huogong";
 				},
 				prompt(event, player) {
@@ -2656,6 +2681,7 @@ const skills = {
 				} else {
 					timeout--;
 					await game.cardsDiscard(card);
+					game.log(card, "被弃置进弃牌堆");
 				}
 				await game.delayx(2);
 			}
@@ -2808,7 +2834,7 @@ const skills = {
 					if (
 						game.hasPlayer2(current => {
 							return current.hasHistory("sourceDamage", evt => {
-								if (evt.card?.name != "sha") {
+								if (evt.num <= 0 || evt.card?.name != "sha") {
 									return false;
 								}
 								return evt.getParent("useCard") == trigger;
@@ -3006,7 +3032,7 @@ const skills = {
 					if (upgrade) {
 						await player.draw();
 					}
-					player.setStorage("jlsg_youxia_phase", "yes");
+					player.setStorage("jlsg_youxia_phase", "yes", true);
 				},
 			},
 			phase: {
@@ -3019,7 +3045,7 @@ const skills = {
 					return player.getStorage("jlsg_youxia_phase") == "yes";
 				},
 				async content(event, trigger, player) {
-					player.setStorage("jlsg_youxia_phase", "no");
+					player.setStorage("jlsg_youxia_phase", "no", true);
 					let next = player.phaseUse();
 					trigger.after.push(next);
 				},
@@ -3161,7 +3187,7 @@ const skills = {
 				async cost(event, trigger, player) {
 					const target = trigger.respondTo[0];
 					event.result = await player
-						.chooseToDiscard(get.prompt("jlsg_youdi", target), [1, target.countCards("he")])
+						.chooseToDiscard(get.prompt("jlsg_youdi", target), "he", [1, target.countCards("he")])
 						.set("chooseonly", true)
 						.set("logSkill", [event.skill, target])
 						.set("ai", card => (get.event().check ? 4 - get.value(card) : 0))
@@ -3172,6 +3198,9 @@ const skills = {
 							})()
 						)
 						.forResult();
+					if (event.result?.bool) {
+						event.result.targets = [target];
+					}
 				},
 				popup: false,
 				async content(event, trigger, player) {
@@ -3194,7 +3223,7 @@ const skills = {
 			if (player.countCards("h")) {
 				return false;
 			}
-			const evt = event.getl(player);
+			const evt = event.getl?.(player);
 			return evt?.player == player && evt?.hs?.length > 0;
 		},
 		frequent: true,
@@ -3252,6 +3281,7 @@ const skills = {
 			if (hs.length < used || !["sha", "wuzhong"].includes(name)) {
 				return false;
 			}
+			return true;
 		},
 		onChooseToUse(event) {
 			if (game.online) {
@@ -3875,6 +3905,9 @@ const skills = {
 		shaRelated: true,
 		trigger: { source: "damageSource" },
 		filter(event, player) {
+			if (event.num <= 0) {
+				return false;
+			}
 			return event.card?.name == "sha";
 		},
 		check(event, player) {
@@ -3915,7 +3948,7 @@ const skills = {
 				if (player.storage.jlsg_benxi_check || get.name(card, player) !== "sha") {
 					return num;
 				}
-				player.storage.jlsg_benxi_check = true;
+				player.setStorage("jlsg_benxi_check", true, true);
 				const { checkUpgrade } = get.info("_jlsgsr_upgrade");
 				const upgrade = checkUpgrade(player, "jlsg_benxi");
 				if (upgrade) {
@@ -3923,7 +3956,7 @@ const skills = {
 				} else {
 					num = get.order({ name: "guohe" }, player) + 0.1;
 				}
-				delete player.storage.jlsg_benxi_check;
+				player.removeStorage("jlsg_benxi_check");
 				return num;
 			},
 		},
@@ -4267,7 +4300,7 @@ const skills = {
 			const next = checkUpgrade(player, skill, true);
 		},
 		trigger: {
-			global: ["phaseBegin"],
+			global: ["phaseZhunbeiBegin"],
 		},
 		srlose: true,
 		filter(event, player) {
@@ -4280,6 +4313,7 @@ const skills = {
 			event.result = await player
 				.chooseCardTarget({
 					prompt: str,
+					filterTarget: lib.filter.notMe,
 					ai1(card) {
 						return get.value(card);
 					},
@@ -4323,7 +4357,7 @@ const skills = {
 						})
 						.forResult();
 					if (links?.length > 0) {
-						target.setStorage("jlsg_shuixi_disable", links);
+						target.setStorage("jlsg_shuixi_disable", links, true);
 						target.addTempSkill("jlsg_shuixi_disable");
 					}
 				}
@@ -4332,7 +4366,7 @@ const skills = {
 		subSkill: {
 			disable: {
 				onremove(player, skill) {
-					player.setStorage("jlsg_shuixi_disable", []);
+					player.setStorage("jlsg_shuixi_disable", [], true);
 					player.enableSkill(skill);
 				},
 				init(player, skill) {
@@ -4640,7 +4674,7 @@ const skills = {
 		intro: {
 			content(storage, player) {
 				let bool = player.getStorage("jlsg_weiwo", false) ? player.countCards("h") : !player.countCards("h");
-				var str = "";
+				let str = "";
 				if (!bool) {
 					str += "防止属性伤害";
 				} else {
@@ -4673,7 +4707,7 @@ const skills = {
 				filter(event, player) {
 					const { checkUpgrade } = get.info("_jlsgsr_upgrade");
 					const upgrade = checkUpgrade(player, "jlsg_weiwo");
-					return upgrade && !player.hasHistory("damage");
+					return upgrade && !player.hasHistory("damage", evt => evt.num > 0);
 				},
 				prompt: "是否交换【帷幄】中的“若你有手牌”和“若你没有手牌”",
 				async content(event, trigger, player) {
@@ -4754,7 +4788,8 @@ const skills = {
 				}
 			} else if (ui.selected.targets.length == 2) {
 				const user = ui.selected.targets[1];
-				return user.canUse("sha", target, false);
+				// 【借刀杀人】要求出杀目标在借刀使用者攻击范围内，不能无视距离
+				return user.canUse("sha", target);
 			}
 			return true;
 		},
@@ -4873,7 +4908,7 @@ const skills = {
 					return get.suit(card) == "diamond";
 				},
 				check(card) {
-					var player = _status.currentPhase;
+					const player = _status.currentPhase;
 					if (player.countCards("h") > player.hp) {
 						return 6 - get.value(card);
 					}
@@ -5075,7 +5110,7 @@ const skills = {
 			const upgrade = checkUpgrade(player, event.name);
 			const target = event.targets[0];
 			if (!player.getStorage("jlsg_chouxi")?.length) {
-				player.when({ player: "phaseUseEnd" }).then(async (event, trigger, player) => player.setStorage("jlsg_chouxi", []));
+				player.when({ player: "phaseUseEnd" }).then(async (event, trigger, player) => player.setStorage("jlsg_chouxi", [], true));
 			}
 			player.markAuto("jlsg_chouxi", [target]);
 			let num = upgrade ? 3 : 2;
@@ -5607,7 +5642,7 @@ const skills = {
 			}
 			const { checkUpgrade } = get.info("_jlsgsr_upgrade");
 			const upgrade = checkUpgrade(player, event.name);
-			if (!player.hasHistory("sourceDamage", evt => evt == next) || !card) {
+			if (!player.hasHistory("sourceDamage", evt => evt == next && evt.num > 0) || !card) {
 				if (upgrade) {
 					await player.recover();
 				}
@@ -5849,8 +5884,9 @@ const skills = {
 				const num = Number(result.links[0]),
 					[target] = result.targets;
 				if (num > 0) {
-					await target.recover(num);
+					// 先提升体力上限再回复，否则满体力目标回复被旧上限钳制导致体力未同步+1
 					await target.gainMaxHp(num);
+					await target.recover(num);
 				} else {
 					await target.loseHp(-num);
 					await target.loseMaxHp(-num);

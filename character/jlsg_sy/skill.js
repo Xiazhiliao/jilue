@@ -175,7 +175,8 @@ const skills = {
 					map[id].shanRequired++;
 				}
 			} else {
-				const id = event.targets?.[0]?.["playerid"],
+				// 描述为“其每次响应需打出两张【杀】”，应取决斗双方中除无双拥有者外的另一方
+				const id = (player === trigger.player ? trigger.target : trigger.player)?.playerid,
 					idt = trigger.target.playerid,
 					map = trigger.getParent()?.customArgs;
 				if (id != null && idt != null && map) {
@@ -191,9 +192,10 @@ const skills = {
 		ai: {
 			directHit_ai: true,
 			skillTagFilter(player, tag, arg) {
-				if (arg.card.name !== "sha" || arg.target.countCards("h", "shan") > 1) {
+				if (arg.card.name === "sha" && arg.target.countCards("h", "shan") > 1) {
 					return false;
-				} else if (arg.card.name !== "juedou" || Math.floor(arg.target.countCards("h", "sha") / 2) > player.countCards("h", "sha")) {
+				}
+				if (arg.card.name === "juedou" && Math.floor(arg.target.countCards("h", "sha") / 2) > player.countCards("h", "sha")) {
 					return false;
 				}
 			},
@@ -536,7 +538,7 @@ const skills = {
 				if (evtx.name != "damage") {
 					return false;
 				}
-				return evtx.getParent() === "shandian" || evtx.card?.name === "shandian";
+				return evtx.getParent()?.name === "shandian" || evtx.card?.name === "shandian";
 			}).length;
 			return cnt != 0 || player.isDamaged();
 		},
@@ -1183,7 +1185,7 @@ const skills = {
 				.remove(player)
 				.filter(target => player.canUse(get.autoViewAs({ name: "sha" }, []), target, false));
 			let att = 0;
-			for (var i = 0; i < targets.length; i++) {
+			for (let i = 0; i < targets.length; i++) {
 				att += get.effect(targets[i], get.autoViewAs({ name: "sha" }, []), player, player);
 			}
 			return att > 1;
@@ -1194,7 +1196,7 @@ const skills = {
 				.remove(player)
 				.filter(target => player.canUse(get.autoViewAs({ name: "sha" }, []), target, false));
 			await player.useCard(get.autoViewAs({ name: "sha" }, []), targets, false);
-			if (!player.hasHistory("sourceDamage", e => e.getParent(3) === event)) {
+			if (!player.hasHistory("sourceDamage", e => e.num > 0 && e.getParent(3) === event)) {
 				if (player.isIn()) {
 					await player.loseHp(1);
 				}
@@ -1728,8 +1730,8 @@ const skills = {
 						return;
 					}
 					player.setStorage("jlsgsy_meihuo", true);
-					const useEff = ui.selected.cards.reduce((sum, card) => target.getUseValue(card, false, false), 0);
-					player.setStorage("jlsgsy_meihuo", undefined);
+					const useEff = ui.selected.cards.reduce((sum, card) => sum + target.getUseValue(card, false, false), 0);
+					player.removeStorage("jlsgsy_meihuo");
 					return Math.log(useEff);
 				},
 			},
@@ -1770,7 +1772,7 @@ const skills = {
 					}
 					target.setStorage("jlsgsy_yaoyan", true);
 					let result = [1, 0, 1, get.effect(player, card, player, player) / 2];
-					target.setStorage("jlsgsy_yaoyan", undefined);
+					target.removeStorage("jlsgsy_yaoyan");
 					return result;
 				},
 			},
@@ -1909,7 +1911,7 @@ const skills = {
 		logTarget: "player",
 		forced: true,
 		async content(event, trigger, player) {
-			await player.gain({ cards: trigger.player.getGainableCards(player, "he"), animate: "give" });
+			await player.gain({ cards: trigger.player.getGainableCards(player, "h"), animate: "give" });
 			const skills = trigger.player.getSkills(null, false, false).filter(function (i) {
 				const info = get.info(i);
 				return info && !info.charlotte;
@@ -1958,6 +1960,7 @@ const skills = {
 			if (target.countCards("he", c => get.number(c, target) > get.number(event.cards[0]))) {
 				const next = target
 					.chooseToDiscard(c => get.number(c) > _status.event.number)
+					.set("position", "he")
 					.set("number", get.number(event.cards[0]))
 					.set("recover", player.isDamaged());
 				if (get.attitude(target, player) < 0) {
@@ -2780,10 +2783,16 @@ const skills = {
 					return list;
 				}, []),
 				skills = player.getSkills(null, false, false);
-			return equipSkills.concat(skills).filter(skill => {
+			// 描述要求“非锁定技和装备技能”均失效：装备技能不受锁定过滤，普通技能仍排除锁定技
+			const validEquipSkills = equipSkills.filter(skill => {
+				const info = get.info(skill);
+				return info && !info.persevereSkill;
+			});
+			const validSkills = skills.filter(skill => {
 				let info = get.info(skill);
 				return info && !get.is.locked(skill, player) && !info.charlotte && !info.persevereSkill;
 			});
+			return validEquipSkills.concat(validSkills);
 		},
 		group: ["jlsgsy_moshou_1", "jlsgsy_moshou_3"],
 		subSkill: {
@@ -2839,7 +2848,7 @@ const skills = {
 					if (event.name == "equip" && event.player == player) {
 						return true;
 					}
-					const evt = event.getl(player);
+					const evt = event.getl?.(player);
 					return evt && evt.player == player && evt.es && evt.es.length;
 				},
 				forced: true,
@@ -3410,7 +3419,7 @@ const skills = {
 				}
 			}
 			num++;
-			player.setStorage(event.name, num);
+			player.setStorage(event.name, num, true);
 		},
 	},
 	jlsgsy_jinmie: {
@@ -3678,7 +3687,7 @@ const skills = {
 					} else {
 						const skills = target.getSkills(null, false, false).randomGets(trigger.num);
 						if (!skills.length) {
-							return;
+							continue;
 						}
 						const args = get.copy(trigger.args);
 						if (trigger.type == "tempBanSkill") {
@@ -3703,7 +3712,7 @@ const skills = {
 			global: ["loseAfter", "equipAfter", "addJudgeAfter", "gainAfter", "loseAsyncAfter", "addToExpansionAfter"],
 		},
 		getIndex(event, player) {
-			return game.filterPlayer(current => event.getl(current).hs.some(card => get.suit(card) == "spade")).sortBySeat();
+			return game.filterPlayer(current => event.getl?.(current)?.hs?.some(card => get.suit(card) == "spade")).sortBySeat();
 		},
 		filter(event, player, name, target) {
 			return target !== player && !target.isDying();
@@ -3854,6 +3863,7 @@ const skills = {
 				})
 				.forResult();
 			const target = event.targets[0];
+			const color = links[0] == "red" ? "red" : "black";
 			if (links[0] == "red") {
 				await target.loseHp();
 				if (target.isIn()) {
@@ -3864,7 +3874,7 @@ const skills = {
 				await target.loseMaxHp();
 			}
 			if (target.isIn()) {
-				let card = target.getCards("he", card => get.color(card) == "black").randomGet();
+				let card = target.getCards("he", card => get.color(card) == color).randomGet();
 				if (card) {
 					await player.gain(card, "gain2");
 				}

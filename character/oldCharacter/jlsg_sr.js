@@ -415,8 +415,7 @@ export default {
 					},
 					async content(event, trigger, player) {
 						player.addTempSkill("jlsg_yinmeng_used", { player: "phaseUseAfter" });
-						player.storage.jlsg_yinmeng_used++;
-						player.markSkill("jlsg_yinmeng_used");
+						player.setStorage("jlsg_yinmeng_used", (player.storage.jlsg_yinmeng_used || 0) + 1, true);
 						const {
 							targets: [target],
 						} = event;
@@ -476,9 +475,6 @@ export default {
 					},
 					subSkill: {
 						used: {
-							init(player, skill) {
-								player.setStorage(skill, 0, true);
-							},
 							onremove: true,
 							mark: true,
 							intro: {
@@ -953,15 +949,15 @@ export default {
 							},
 							chooseButton: {
 								dialog() {
-									var list = [];
-									for (var i of lib.inpile) {
-										var type = get.type(i);
+									let list = [];
+									for (const i of lib.inpile) {
+										const type = get.type(i);
 										if (type != "basic") {
 											continue;
 										}
 										list.push([type, "", i]);
 										if (i == "sha") {
-											for (var j of lib.inpile_nature) {
+											for (const j of lib.inpile_nature) {
 												list.push([type, "", i, j]);
 											}
 										}
@@ -969,7 +965,7 @@ export default {
 									return ui.create.dialog("忠候", [list, "vcard"]);
 								},
 								filter(button, player) {
-									var evt = _status.event.getParent();
+									const evt = _status.event.getParent();
 									return evt.filterCard(get.autoViewAs({ name: button.link[2], nature: button.link[3] }, []), player, evt);
 								},
 								check(button) {
@@ -1146,7 +1142,7 @@ export default {
 					mark: true,
 					intro: {
 						content(storage, player) {
-							var str = "";
+							let str = "";
 							if (player.countCards("h")) {
 								str += "防止属性伤害";
 							} else {
@@ -1447,7 +1443,7 @@ export default {
 								return button.link[2] == "sha" ? 1 : -1;
 							}
 							const hs = player.getCards("h");
-							for (var i = 0; i < hs.length; i++) {
+							for (let i = 0; i < hs.length; i++) {
 								if (5 - get.value(hs[i])) {
 									return button.link[2] == "wuzhong" ? 1 : -1;
 								}

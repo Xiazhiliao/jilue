@@ -1,4 +1,5 @@
 const characters = {
+	jlsgsk_tongyuan: ["male", "qun", 4, ["jlsg_chaofeng", "jlsg_chuanhun"], []],
 	jlsgsk_dingyuan: ["male", "qun", 5, ["jlsg_beizhu"], []],
 	jlsgsk_sunhanhua: ["female", "wu", 3, ["jlsg_chongxu", "jlsg_miaojian", "jlsg_lianhua_x"], ["name:孙|null"]],
 	jlsgsk_zhoufang: ["male", "wu", 3, ["jlsg_duanfa"], []],
