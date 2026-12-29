@@ -17888,7 +17888,7 @@ const skills = {
 			}
 		},
 		async content(event, trigger, player) {
-			const {
+			let {
 				cost_data: { targets, card },
 			} = event;
 			targets = targets.filter(current => {
