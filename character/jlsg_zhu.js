@@ -86,7 +86,7 @@ export default {
 					} else if (get.info("_jlsg_zhuBuff").groupCheck(player, event.current)) {
 						const chooseToRespondEvent = event.current.chooseToRespond("是否替" + get.translation(player) + "打出一张杀？", { name: "sha" });
 						chooseToRespondEvent.set("ai", () => {
-							const event = _status.event;
+							const event = get.event();
 							return get.attitude(event.player, event.source) - 2;
 						});
 						chooseToRespondEvent.set("source", player);
@@ -273,7 +273,7 @@ export default {
 						) {
 							odds -= 0.7 * target.mayHaveShan(player, "use", true, "odds");
 						}
-						_status.event.putTempCache("sha_result", "eff", {
+						get.event().putTempCache("sha_result", "eff", {
 							bool: target.hp > num && get.attitude(player, target) > 0,
 							card: ai.getCacheKey(card, true),
 							eff: eff,
@@ -436,7 +436,7 @@ export default {
 							player.setStorage("jlsg_hujia", true, true);
 							const next = event.current.chooseToRespond("是否替" + get.translation(player) + "打出一张闪？", { name: "shan" });
 							next.set("ai", () => {
-								const event = _status.event;
+								const event = get.event();
 								return get.attitude(event.player, event.source) - 2;
 							});
 							next.set("skillwarn", "替" + get.translation(player) + "打出一张闪");
@@ -639,7 +639,7 @@ export default {
 				event.result = await player
 					.chooseTarget([1, 1], get.prompt2("jlsg_xieli"))
 					.set("filterTarget", (card, player, target) => target != player && (target.group == "shen" || !get.info("_jlsg_zhuBuff").groupCheck(player, target)))
-					.set("ai", target => -1 * get.attitude(player, target))
+					.set("ai", target => lib.jlsg.ai.aiTargetScore(get.player(), target, "attack"))
 					.forResult();
 			},
 			async content(event, trigger, player) {
@@ -660,7 +660,7 @@ export default {
 							.set("targetRequired", true)
 							.set("complexSelect", true)
 							.set("filterTarget", function (card, player, target) {
-								if (target != _status.event.sourcex && !ui.selected.targets.includes(_status.event.sourcex)) {
+								if (target != get.event().sourcex && !ui.selected.targets.includes(get.event().sourcex)) {
 									return false;
 								}
 								return lib.filter.targetEnabled.apply(this, arguments);

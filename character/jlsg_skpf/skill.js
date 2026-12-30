@@ -466,7 +466,7 @@ const skills = {
 					const result = await player
 						.chooseToDiscard(`###${get.prompt(event.name, trigger.targets)}###弃置一~三张手牌，然后目标弃置等量的牌`, [1, 3])
 						.set("complexCard", true)
-						.set("ai", card => 9 - get.value(card) - (get.color(card) == "red" ? 1 : 0) - 2 * ui.selected.cards.length + Math.random())
+						.set("ai", card => lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) - 1 - (get.color(card) == "red" ? 1 : 0) - 2 * ui.selected.cards.length)
 						.forResult();
 					if (!result?.bool) {
 						return;
@@ -649,14 +649,14 @@ const skills = {
 		locked: false,
 		mod: {
 			cardUsable(card, player, num) {
-				if (_status.event.skill == "jlsg_spwq_wushuang") {
+				if (get.event().skill == "jlsg_spwq_wushuang") {
 					return Infinity;
 				} else if (card?.storage?.jlsg_spwq_wushuang) {
 					return Infinity;
 				}
 			},
 			targetInRange(card) {
-				if (_status.event.skill == "jlsg_spwq_wushuang") {
+				if (get.event().skill == "jlsg_spwq_wushuang") {
 					return true;
 				} else if (card?.storage?.jlsg_spwq_wushuang) {
 					return true;
@@ -954,7 +954,7 @@ const skills = {
 		},
 		complexCard: true,
 		selectCard() {
-			if (_status.event.type == "phase") {
+			if (get.event().type == "phase") {
 				return [0, 0];
 			}
 			return [1, 1];
@@ -966,7 +966,7 @@ const skills = {
 		discard: false,
 		targetprompt: ["先决斗", "后决斗"],
 		selectTarget() {
-			if (_status.event.type == "phase") {
+			if (get.event().type == "phase") {
 				return [2, 2];
 			}
 			return [0, 0];
@@ -983,7 +983,7 @@ const skills = {
 			return 10 - get.value(card);
 		},
 		prompt() {
-			const event = _status.event;
+			const event = get.event();
 			if (event.type == "phase") {
 				return "离间：出牌阶段限一次，你可以令两名角色依次对对方使用决斗（不能被【无懈可击】响应），直到其中一名角色进入濒死或以此法没有造成伤害";
 			}
@@ -1405,9 +1405,9 @@ const skills = {
 						} else {
 							result.bool = null;
 						}
-						_status.event.cardname = "shandian";
+						get.event().cardname = "shandian";
 						game.checkMod(target, result, "judge", target);
-						delete _status.event.cardname;
+						delete get.event().cardname;
 						if (result.bool && damageEffect >= 0) {
 							if (att > 0) {
 								return true;
@@ -2105,10 +2105,13 @@ const skills = {
 					//全选
 					else if (range[1] === -1) {
 						bool = true;
-						const temp = _status.event;
-						_status.event = filterCardEvent;
-						targets = game.filterPlayer(current => args.filterTarget(vcard, player, current));
-						_status.event = temp;
+						const temp = get.event();
+						try {
+							_status.event = filterCardEvent;
+							targets = game.filterPlayer(current => args.filterTarget(vcard, player, current));
+						} finally {
+							_status.event = temp;
+						}
 					}
 					//可自由选择
 					else if (range[1] !== -1) {
@@ -2133,9 +2136,9 @@ const skills = {
 									const { _get_card: card, player } = get.event();
 									const info = get.info(card);
 									if (info.singleCard && info.filterAddedTarget && ui.selected.targets.length) {
-										_status.event.preTarget = ui.selected.targets[0];
+										get.event().preTarget = ui.selected.targets[0];
 										let num = get.effect(target, card, player, player);
-										delete _status.event.preTarget;
+										delete get.event().preTarget;
 										return num;
 									}
 									return get.effect_use(target, card, player, player);
@@ -2364,8 +2367,8 @@ const skills = {
 			order: 10,
 			result: {
 				player(player, target) {
-					if (_status.event.dying) {
-						return get.sgnAttitude(player, _status.event.dying);
+					if (get.event().dying) {
+						return get.sgnAttitude(player, get.event().dying);
 					}
 					return 1;
 				},

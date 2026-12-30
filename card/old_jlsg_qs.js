@@ -609,10 +609,10 @@ let old_jlsg_qs = {
 			type: "basic",
 			enable: true,
 			savable(event, player) {
-				return _status.event.dying != player;
+				return get.event().dying != player;
 			},
 			selectTarget() {
-				if (_status.event.type == "dying") {
+				if (get.event().type == "dying") {
 					return -1;
 				}
 				return 1;
@@ -634,7 +634,7 @@ let old_jlsg_qs = {
 				basic: {
 					order(card, player) {
 						// 濒死救援时略早于【桃】，出牌阶段则作为高价值补牌/回复牌优先使用
-						if (_status.event.type == "dying") {
+						if (get.event().type == "dying") {
 							return get.order({ name: "tao" }, player) - 0.5;
 						}
 						return 5.5;
@@ -644,7 +644,7 @@ let old_jlsg_qs = {
 				},
 				result: {
 					target(player, target) {
-						const tri = _status.event.getTrigger();
+						const tri = get.event().getTrigger();
 						const nh = target.countCards("h");
 						let keep = false;
 						if (nh <= target.hp) {
@@ -732,7 +732,7 @@ let old_jlsg_qs = {
 				const { cards: shownCards } = await target
 					.chooseCard("请展示一张手牌", true, "h")
 					.set("ai", card => {
-						const evt = _status.event.getParent();
+						const evt = get.event().getParent();
 						if (get.recoverEffect(evt.target, evt.player, evt.target) > get.recoverEffect(evt.player, evt.player, evt.target)) {
 							return get.number(card);
 						} else {
@@ -754,7 +754,7 @@ let old_jlsg_qs = {
 				const { cards: discardCards } = await player
 					.chooseToDiscard()
 					.set("ai", card => {
-						const evt = _status.event.getParent();
+						const evt = get.event().getParent();
 						let value = -get.value(card);
 						value += get.number(evt.card2, evt.target) >= get.number(card, evt.player) ? get.recoverEffect(evt.target, evt.player, evt.player) : get.recoverEffect(evt.player, evt.player, evt.player);
 						return value;

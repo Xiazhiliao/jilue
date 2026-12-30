@@ -965,13 +965,13 @@ export default {
 									return ui.create.dialog("忠候", [list, "vcard"]);
 								},
 								filter(button, player) {
-									const evt = _status.event.getParent();
+									const evt = get.event().getParent();
 									return evt.filterCard(get.autoViewAs({ name: button.link[2], nature: button.link[3] }, []), player, evt);
 								},
 								check(button) {
-									let player = _status.event.player;
+									let player = get.player();
 									let card = get.autoViewAs({ name: button.link[2], nature: button.link[3] }, []);
-									let val = _status.event.getParent().type == "phase" ? player.getUseValue(card) : 1;
+									let val = get.event().getParent().type == "phase" ? player.getUseValue(card) : 1;
 									if (val <= 0) {
 										return 0;
 									}
@@ -1236,7 +1236,7 @@ export default {
 							.set("ai", function (card) {
 								const trigger = get.event().getParent().getTrigger();
 								const player = get.player(),
-									judging = _status.event.judging,
+									judging = get.event().judging,
 									result = trigger.judge(card) - trigger.judge(judging);
 								const attitude = get.attitude(player, trigger.player);
 								if (attitude == 0 || result == 0) {
@@ -2358,7 +2358,7 @@ export default {
 						return true;
 					},
 					selectCard() {
-						return get.select(Math.max(0, Math.min(1, _status.event.player.countCards("h") - 1)));
+						return get.select(Math.max(0, Math.min(1, get.player().countCards("h") - 1)));
 					},
 					check(card) {
 						const player = get.player();
@@ -2540,7 +2540,7 @@ export default {
 							},
 							mod: {
 								targetInRange(card) {
-									if (_status.event.skill == "jlsg_sheji_sha") {
+									if (get.event().skill == "jlsg_sheji_sha") {
 										return true;
 									}
 								},
@@ -2631,8 +2631,8 @@ export default {
 							const { targets } = await player
 								.chooseTarget("选择一名角色获得" + get.translation(links), true)
 								.set("ai", target => {
-									const att = get.attitude(_status.event.player, target);
-									if (_status.event.enemy) {
+									const att = get.attitude(get.player(), target);
+									if (get.event().enemy) {
 										return -att;
 									} else if (att > 0) {
 										return att / (1 + target.countCards("h"));

@@ -912,7 +912,11 @@ const skills = {
 					prompt: `${get.translation(event.name)}：是否翻${upgrade ? "" : "至背"}面，令此伤害再+1？`,
 					prompt2: `然后若你背面朝上，你摸两张牌`,
 					ai(event, player) {
-						return true;
+						const trigger = event.getTrigger(),
+							target = trigger?.player,
+							gain = target ? lib.jlsg.ai.aiDamageScore(player, target) : 1;
+						// 背面朝上可摸二，正面翻背面则推迟回合，需结合血线权衡
+						return gain > (player.isTurnedOver() ? 0.5 : lib.jlsg.ai.aiNeedDefend(player) ? 3 : 1.5);
 					},
 				})
 				.forResult();
@@ -1644,7 +1648,7 @@ const skills = {
 		},
 		complexTarget: true,
 		selectTargetAi(event, player) {
-			const evt = event || _status.event;
+			const evt = event || get.event();
 			const cache = evt?.getTempCache?.("jlsg_shujian", "targets");
 			if (Array.isArray(cache)) {
 				return cache;
@@ -1754,9 +1758,9 @@ const skills = {
 			order: 7,
 			result: {
 				player(player, target) {
-					let targets = _status.event.getTempCache("jlsg_shujian", "targets");
+					let targets = get.event().getTempCache("jlsg_shujian", "targets");
 					if (!targets?.length) {
-						targets = get.info("jlsg_shujian").selectTargetAi(_status.event, player);
+						targets = get.info("jlsg_shujian").selectTargetAi(get.event(), player);
 					}
 					//避免在全场未知的情况下发动
 					if (!game.hasPlayer(current => current !== player && get.attitude(player, current) !== 0)) {
@@ -2193,8 +2197,8 @@ const skills = {
 			return false;
 		},
 		filterTarget(card, player, target) {
-			if (_status.event.type == "dying") {
-				return target == _status.event.dying;
+			if (get.event().type == "dying") {
+				return target == get.event().dying;
 			}
 			return player == target;
 		},
@@ -3703,7 +3707,7 @@ const skills = {
 			event.result = await player
 				.chooseToDiscard(`是否发动【救主】替换弃牌堆中的${get.translation(card)}?`, "he", card => card.name != "shan")
 				.set("ai", card => {
-					if (player.countCards("h", "shan") >= 2) {
+					if (get.player().countCards("h", "shan") >= 2) {
 						return false;
 					}
 					return 6 - get.value(card);
@@ -4265,7 +4269,7 @@ const skills = {
 							selectButton: num,
 							createDialog: [`当你进入濒死状态时，你可以将${str}张“酒”置入手牌，回复等量的体力`, [cards, "card"]],
 							ai(button) {
-								if (ui.selected.buttons.length + player.hp < 0) {
+								if (ui.selected.buttons.length + get.player().hp < 0) {
 									return 1;
 								}
 								return -1;
