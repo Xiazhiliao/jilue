@@ -343,14 +343,11 @@ export async function precontent(config, originalPack) {
 			aiSupportScore(player, target, type, num = 1) {
 				if (!target?.isIn()) {
 					return 0;
-				}
-				if (type === "draw") {
+				} else if (type === "draw") {
 					return get.effect(target, { name: "draw" }, player, player) * num;
-				}
-				if (type === "recover") {
+				} else if (type === "recover") {
 					return get.recoverEffect(target, player, player) * num;
-				}
-				if (type === "loseHp") {
+				} else if (type === "loseHp") {
 					return get.damageEffect(target, player, player) * num;
 				}
 				return 0;
@@ -389,25 +386,108 @@ export async function precontent(config, originalPack) {
 				}
 				return { foe, ally };
 			},
+			/** 当前对局态势：defend（濒危/需防守）、attack（可压制）、support（稳健辅助） */
+			aiScene(player) {
+				player = player || get.player();
+				if (!player) {
+					return "neutral";
+				}
+				const event = get.event();
+				if (event?._jlsgSceneCache?.player === player) {
+					return event._jlsgSceneCache.scene;
+				}
+				const jlsgAi = lib.jlsg.ai;
+				let scene;
+				if (jlsgAi.aiNeedDefend(player)) {
+					scene = "defend";
+				} else {
+					const { foe, ally } = jlsgAi.aiSideCount(player);
+					scene = foe > 0 && (player.hp >= 3 || player.countCards("h") >= 4) ? "attack" : ally > 0 ? "support" : "attack";
+				}
+				if (event) {
+					event._jlsgSceneCache = { player, scene };
+				}
+				return scene;
+			},
+			/** 目标是否会因 num 点伤害阵亡（用于斩杀/避免送死判断） */
+			aiLethal(target, num = 1) {
+				return !!target?.isIn() && num > 0 && target.hp <= num;
+			},
+			/** 一组牌的总体价值（用于弃牌、换牌、赠牌的净收益比较） */
+			aiCardsValue(cards, player) {
+				if (!cards?.length) {
+					return 0;
+				}
+				let sum = 0;
+				for (const card of cards) {
+					sum += get.value(card, player);
+				}
+				return sum;
+			},
+			/** 拼点胜算估算（0~1），以己方最高点数对比对手点数期望 */
+			aiCompareWinRate(player, target) {
+				if (!player || !target) {
+					return 0;
+				}
+				const nums = player
+					.getCards("h")
+					.map(card => get.number(card, player))
+					.sort((a, b) => b - a);
+				if (!nums.length) {
+					return 0;
+				}
+				const guess = lib.jlsg.ai.aiCompareGuess(player, target),
+					max = nums[0];
+				return max > guess ? 0.9 : max === guess ? 0.5 : 0.1;
+			},
+			/** 救援优先级（越高越值得救），综合敌我、濒死程度、击杀来源威胁与自身安危 */
+			aiSaveScore(player, dying, source) {
+				if (!dying?.isIn()) {
+					return -Infinity;
+				}
+				const jlsgAi = lib.jlsg.ai;
+				let score = jlsgAi.aiAttitude(player, dying) * 3 + get.threaten(dying, player) * 0.5 + (dying.hp <= 0 ? 2 : 0);
+				if (source) {
+					score += jlsgAi.aiDamageScore(player, source) * 0.5;
+				}
+				if (dying === player) {
+					score += 6;
+				}
+				return score;
+			},
+			/** 出牌阶段动态释放时机：防守时推迟高风险技能，进攻时提前压制技能 */
+			aiPhaseOrder(player, mode = "neutral") {
+				const scene = lib.jlsg.ai.aiScene(player || get.player());
+				if (mode === "attack" || mode === "disrupt") {
+					return scene === "defend" ? 6 : 1;
+				} else if (mode === "defend") {
+					return scene === "defend" ? 1 : 8;
+				} else if (mode === "support") {
+					return scene === "support" ? 3 : 6;
+				}
+				return scene === "defend" ? 5 : 3;
+			},
 			/** 统一目标优先级评分（正为更优目标），用于 chooseTarget/ai 回调 */
 			aiTargetScore(player, target, mode = "attack") {
 				if (!player || !target || !target.isIn()) {
 					return -Infinity;
 				}
-				const ai = lib.jlsg.ai,
-					att = ai.aiAttitude(player, target),
+				const jlsgAi = lib.jlsg.ai,
+					att = jlsgAi.aiAttitude(player, target),
 					hp = target.hp,
 					hand = target.countCards("h");
-				if (mode === "support") {
-					return att * 3 + ai.aiSupportScore(player, target, "recover") * 2 + (hp <= 2 ? 2 : 0) - Math.max(0, 3 - hand) * 0.3;
-				}
-				if (mode === "disrupt") {
+				if (mode === "save") {
+					return jlsgAi.aiSaveScore(player, target);
+				} else if (mode === "equip") {
+					return att * 3 - target.countCards("e") * 0.8 + (hp <= 2 ? 1.5 : 0);
+				} else if (mode === "support") {
+					return att * 3 + jlsgAi.aiSupportScore(player, target, "recover") * 2 + (hp <= 2 ? 2 : 0) - Math.max(0, 3 - hand) * 0.3;
+				} else if (mode === "disrupt") {
 					return -att * 3 + target.countCards("he") * 0.4 + target.getVCards("j").length * 0.6 + (hp <= 2 ? 1 : 0) - hand * 0.1;
-				}
-				if (mode === "control") {
+				} else if (mode === "control") {
 					return -att * 3 + get.threaten(target, player) * 2;
 				}
-				return -att * 3 + ai.aiDamageScore(player, target) * 1.5 + (hp <= 1 ? 2.5 : hp <= 2 ? 1.2 : 0) - hand * 0.2;
+				return -att * 3 + jlsgAi.aiDamageScore(player, target) * 1.5 + get.threaten(target, player) * 0.4 + (hp <= 1 ? 2.5 : hp <= 2 ? 1.2 : 0) + target.getVCards("j").length * 0.5 - hand * 0.2;
 			},
 			/** 弃置己方牌时的保留评分（越高越值得弃置，优先低价值牌） */
 			aiSelfDiscardScore(card, player) {
@@ -444,6 +524,86 @@ export async function precontent(config, originalPack) {
 					}
 				}
 				return val;
+			},
+			/** 从候选角色中选出当前场景下 mode 收益最高的目标（无正收益目标时返回 null） */
+			aiBestTarget(player, candidates, mode = "attack", min = 0) {
+				let best = null,
+					score = min;
+				for (const target of candidates) {
+					if (!target || !target.isIn()) {
+						continue;
+					}
+					const val = lib.jlsg.ai.aiTargetScore(player, target, mode);
+					if (val > score) {
+						score = val;
+						best = target;
+					}
+				}
+				return best;
+			},
+			/** 进攻类技能触发收益：综合伤害、斩杀、破判与威胁，防守态势下额外折价 */
+			aiOffenseScore(player, target, num = 1, nature) {
+				const jlsgAi = lib.jlsg.ai;
+				if (!target?.isIn() || !num) {
+					return 0;
+				}
+				let score = jlsgAi.aiDamageScore(player, target, num, nature) * 2 + get.threaten(target, player) * 0.3 + target.getVCards("j").length * 0.6 + (target.countCards("e") ? 0.4 : 0);
+				if (jlsgAi.aiScene(player) === "defend") {
+					score -= 1.5;
+				}
+				return score;
+			},
+			/** 辅助/回复类技能触发收益：结合目标危急程度与自身防守需要 */
+			aiAidScore(player, target, type = "recover", num = 1) {
+				const jlsgAi = lib.jlsg.ai;
+				if (!target?.isIn() || !num) {
+					return 0;
+				}
+				let score = jlsgAi.aiSupportScore(player, target, type, num);
+				if (type === "recover" && target.isWounded()) {
+					score += 1.2;
+				}
+				if (jlsgAi.aiNeedDefend(player) && target === player) {
+					score += 2;
+				}
+				return score;
+			},
+			/** 触发型技能是否值得发动：收益须超过行动消耗及防守态势带来的阈值 */
+			aiShouldTrigger(player, gain, cost = 0, opts = {}) {
+				const jlsgAi = lib.jlsg.ai;
+				if (gain <= 0) {
+					return false;
+				}
+				let threshold = opts.threshold ?? 0.5,
+					scene = jlsgAi.aiScene(player);
+				if (scene === "defend") {
+					threshold += opts.defendPenalty ?? 1;
+				} else if (opts.attackBonus && scene === "attack") {
+					threshold -= opts.attackBonus;
+				}
+				return gain - cost > threshold;
+			},
+			/** 弃置/消耗己方牌的场景化评分（越高越优先弃置；防守时保护桃、闪与关键装备） */
+			aiSpendCardScore(card, player, opts = {}) {
+				if (!card) {
+					return 0;
+				}
+				const jlsgAi = lib.jlsg.ai,
+					name = get.name(card, player),
+					pos = get.position(card),
+					defend = jlsgAi.aiNeedDefend(player);
+				let score = jlsgAi.aiSelfDiscardScore(card, player);
+				if (name === "tao" && (defend || player.isWounded())) {
+					score -= 8;
+				} else if (name === "shan" && defend) {
+					score -= 4;
+				} else if (name === "wuxie") {
+					score -= 3;
+				}
+				if (pos === "e" && !opts.allowEquip && [1, 2, 3, 4, 5].reduce((n, i) => n + player.countEmptySlot(i), 0) <= 1) {
+					score -= 2;
+				}
+				return score;
 			},
 			/** 清理 dcpandi 临时缓存及当前缓存上下文结果（用于虚拟牌估值变化后的补救） */
 			clearCache(methods, player) {
