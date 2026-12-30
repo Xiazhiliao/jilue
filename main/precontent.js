@@ -494,10 +494,6 @@ export async function precontent(config, originalPack) {
 				}
 			},
 		},
-		/** 集中封装当前事件赋值，避免技能文件直接访问 _status.event */
-		setEvent(event) {
-			_status.event = event;
-		},
 		/***
 		 * 极略将池。用开关控制是否全扩
 		 */
