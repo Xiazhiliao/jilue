@@ -964,7 +964,7 @@ const skills = {
 					}
 					const jlsgAi = lib.jlsg.ai;
 					if (jlsgAi.aiAttitude(player, target) > 0) {
-						return 5;
+						return -20;
 					}
 					if (jlsgAi.aiNeedDefend(player) && !player.countCards("h", "tao")) {
 						return 0;
