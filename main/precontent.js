@@ -1,4 +1,5 @@
 import { lib, game, ui, get, ai, _status } from "../../../noname.js";
+import { CacheContext } from "../../../noname/library/cache/cacheContext.js";
 import { characters } from "../character/index.js";
 import { cards } from "../card/index.js";
 export async function precontent(config, originalPack) {
@@ -305,6 +306,173 @@ export async function precontent(config, originalPack) {
 				});
 			},
 		},
+		/**
+		 * 极略自己的ai方法
+		 */
+		ai: {
+			/** 玩家视角下对目标的态度：>0 友方，<0 敌方，0 中立 */
+			aiAttitude(player, target) {
+				if (!player || !target) {
+					return 0;
+				} else if (player === target) {
+					return 3;
+				}
+				return get.attitude(player, target);
+			},
+			/** 玩家是否处于濒危或需要优先防守的态势 */
+			aiNeedDefend(player) {
+				if (!player?.isIn()) {
+					return false;
+				}
+				if (player.isDying() || player.hp <= 2 || player.hp <= player.countCards("j")) {
+					return true;
+				}
+				const foes = game.filterPlayer(current => current !== player && lib.jlsg.ai.aiAttitude(player, current) < 0);
+				return foes.length >= 2 && player.countCards("h") <= player.hp && foes.some(current => get.distance(current, player) <= current.getAttackRange());
+			},
+			/** 玩家视角下对目标造成 num 点伤害的期望收益（正为有利） */
+			aiDamageScore(player, target, num = 1, nature) {
+				if (!target?.isIn() || !num) {
+					return 0;
+				}
+				const eff = get.damageEffect(target, player, player, nature);
+				const lethal = target.hp <= num && !target.hasSkillTag("jueqing", false, target);
+				return eff * num * (lethal ? 1.6 : 1);
+			},
+			/** 玩家视角下令目标摸牌/回复/失去体力的期望收益（正为有利） */
+			aiSupportScore(player, target, type, num = 1) {
+				if (!target?.isIn()) {
+					return 0;
+				}
+				if (type === "draw") {
+					return get.effect(target, { name: "draw" }, player, player) * num;
+				}
+				if (type === "recover") {
+					return get.recoverEffect(target, player, player) * num;
+				}
+				if (type === "loseHp") {
+					return get.damageEffect(target, player, player) * num;
+				}
+				return 0;
+			},
+			/** 评估一张牌对持有者的价值或判定牌的威胁（正为更值得移除/夺取） */
+			aiCardWeight(card, holder, viewer) {
+				if (!card || !holder) {
+					return 0;
+				}
+				const pos = get.position(card);
+				if (pos === "j") {
+					const vcard = get.autoViewAs({ name: card.viewAs || card.name }, [card]);
+					return -get.effect(holder, vcard, holder, viewer || holder);
+				}
+				return get.value(card, holder) * (pos === "e" ? 1.2 : 1);
+			},
+			/** 估算目标拼点时的点数期望，用于拼点类技能的选目标 */
+			aiCompareGuess(player, target) {
+				const { max, min } = ai.guessTargetPoints(target, player, undefined, "00");
+				return (max + min) / 2;
+			},
+			/** 统计玩家当前敌友数量 */
+			aiSideCount(player) {
+				let foe = 0,
+					ally = 0;
+				for (const current of game.filterPlayer()) {
+					if (current === player) {
+						continue;
+					}
+					const att = lib.jlsg.ai.aiAttitude(player, current);
+					if (att < 0) {
+						foe++;
+					} else if (att > 0) {
+						ally++;
+					}
+				}
+				return { foe, ally };
+			},
+			/** 统一目标优先级评分（正为更优目标），用于 chooseTarget/ai 回调 */
+			aiTargetScore(player, target, mode = "attack") {
+				if (!player || !target || !target.isIn()) {
+					return -Infinity;
+				}
+				const ai = lib.jlsg.ai,
+					att = ai.aiAttitude(player, target),
+					hp = target.hp,
+					hand = target.countCards("h");
+				if (mode === "support") {
+					return att * 3 + ai.aiSupportScore(player, target, "recover") * 2 + (hp <= 2 ? 2 : 0) - Math.max(0, 3 - hand) * 0.3;
+				}
+				if (mode === "disrupt") {
+					return -att * 3 + target.countCards("he") * 0.4 + target.getVCards("j").length * 0.6 + (hp <= 2 ? 1 : 0) - hand * 0.1;
+				}
+				if (mode === "control") {
+					return -att * 3 + get.threaten(target, player) * 2;
+				}
+				return -att * 3 + ai.aiDamageScore(player, target) * 1.5 + (hp <= 1 ? 2.5 : hp <= 2 ? 1.2 : 0) - hand * 0.2;
+			},
+			/** 弃置己方牌时的保留评分（越高越值得弃置，优先低价值牌） */
+			aiSelfDiscardScore(card, player) {
+				if (!card) {
+					return 0;
+				}
+				const pos = get.position(card),
+					value = get.value(card, player);
+				return 10 - value + (pos === "e" && get.subtypes(card).some(sub => sub.startsWith("equip")) ? 1 : 0);
+			},
+			/** 从若干技能中评估优先选择的技能价值 */
+			aiSkillValue(skill, player) {
+				const info = get.info(skill);
+				if (!info) {
+					return 0;
+				}
+				let val = typeof info.ai?.threaten === "number" ? info.ai.threaten * 2 : 1;
+				if (info.enable === "phaseUse") {
+					val += 1.5;
+				}
+				if (info.frequent || info.forced) {
+					val += 1;
+				}
+				if (info.ai?.neg || info.ai?.halfneg) {
+					val -= 3;
+				}
+				if (info.limited) {
+					val -= 1;
+				}
+				if (player?.hasSkill && info.ai?.combo) {
+					const combos = Array.isArray(info.ai.combo) ? info.ai.combo : [info.ai.combo];
+					if (!combos.every(s => player.hasSkill(s, null, null, false))) {
+						val -= 2;
+					}
+				}
+				return val;
+			},
+			/** 清理 dcpandi 临时缓存及当前缓存上下文结果（用于虚拟牌估值变化后的补救） */
+			clearCache(methods, player) {
+				const event = get.event(),
+					tempCache = event?._tempCache;
+				if (tempCache) {
+					for (const method of methods) {
+						const cache = tempCache[method];
+						if (!cache) {
+							continue;
+						}
+						for (const key in cache) {
+							if (!player || (key.indexOf(player.playerid) > -1 && key.endsWith("-") && key.indexOf("c:") == -1)) {
+								delete cache[key];
+							}
+						}
+					}
+				}
+				const context = CacheContext.getCacheContext();
+				if (!context?.storageMap) {
+					return;
+				}
+				for (const storage of context.storageMap.values()) {
+					for (const method of methods) {
+						delete storage[method];
+					}
+				}
+			},
+		},
 		/***
 		 * 极略将池。用开关控制是否全扩
 		 */
@@ -368,7 +536,7 @@ export async function precontent(config, originalPack) {
 				const event = get.event();
 				let evt = includecard;
 				if (get.itemtype(evt) !== "event") {
-					evt = _status.event.getParent("chooseToUse", false, true);
+					evt = get.event().getParent("chooseToUse", false, true);
 				}
 				if (get.itemtype(evt) !== "event") {
 					evt = event;
@@ -506,7 +674,7 @@ export async function precontent(config, originalPack) {
 								if (game.online) {
 									event = {};
 								} else {
-									event = _status.event;
+									event = get.event();
 								}
 								event.nodes ??= [];
 								for (let card of cards) {

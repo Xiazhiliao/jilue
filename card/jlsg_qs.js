@@ -455,10 +455,10 @@ let jlsg_qs = {
 			type: "basic",
 			enable: true,
 			savable(event, player) {
-				return _status.event.dying != player;
+				return get.event().dying != player;
 			},
 			selectTarget() {
-				if (_status.event.type == "dying") {
+				if (get.event().type == "dying") {
 					return -1;
 				}
 				return 1;
@@ -488,7 +488,7 @@ let jlsg_qs = {
 				basic: {
 					order(card, player) {
 						// 濒死救援时略晚于【桃】，出牌阶段则作为高价值补牌/回复牌优先使用
-						if (_status.event.type == "dying") {
+						if (get.event().type == "dying") {
 							return get.order({ name: "tao" }, player) + 0.5;
 						}
 						return 5.5;
@@ -498,7 +498,7 @@ let jlsg_qs = {
 				},
 				result: {
 					target(player, target) {
-						let tri = _status.event.getTrigger();
+						let tri = get.event().getTrigger();
 						let nh = target.countCards("h");
 						let keep = false;
 						if (nh <= target.hp) {
@@ -603,7 +603,7 @@ let jlsg_qs = {
 			enable: ["chooseToUse", "chooseToRespond"],
 			viewAs: { name: "tao" },
 			viewAsFilter(player) {
-				return player.countVCards("e", "jlsgqs_kongmingdeng") != 0 && _status.event.type == "dying";
+				return player.countVCards("e", "jlsgqs_kongmingdeng") != 0 && get.event().type == "dying";
 			},
 			selectCard: 1,
 			position: "e",

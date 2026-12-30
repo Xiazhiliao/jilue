@@ -1107,7 +1107,7 @@ const skills = {
 					.chooseTarget({
 						prompt: "###彩翼：请选择一名角色###令其依次执行：横置、翻面、随机弃置两张牌、失去1点体力，然后令此技能于本回合内失效",
 						ai(target) {
-							return -get.attitude(player, target);
+							return lib.jlsg.ai.aiTargetScore(get.player(), target, "disrupt");
 						},
 						forced: true,
 					})
@@ -1365,8 +1365,8 @@ const skills = {
 					if (!player.getStorage("jlsg_quanlue_effect", null)) {
 						return;
 					}
-					if (_status.event.dying) {
-						return get.attitude(player, _status.event.dying);
+					if (get.event().dying) {
+						return get.attitude(player, get.event().dying);
 					}
 					if (get.suit(card) == player.getStorage("jlsg_quanlue_effect", null) && get.type(card) != "equip") {
 						if (get.type(card) == "basic") {
@@ -1549,7 +1549,7 @@ const skills = {
 				return ui.create.dialog("勘误", [list, "vcard"]);
 			},
 			filter(button, player) {
-				const evt = _status.event.getParent();
+				const evt = get.event().getParent();
 				return evt.filterCard({ name: button.link[2], nature: button.link[3] }, player, evt);
 			},
 			check({ link: [_, __, name, nature] }) {
@@ -1931,7 +1931,7 @@ const skills = {
 			}
 			for (let name of ["sha", "shan"]) {
 				const card = get.autoViewAs({ name }, es);
-				_status.event._get_card = card;
+				get.event()._get_card = card;
 				if (
 					es.some(card => {
 						let mod2 = game.checkMod(card, player, "unchanged", "cardEnabled2", player);
@@ -1940,12 +1940,12 @@ const skills = {
 				) {
 					continue;
 				}
-				delete _status.event._get_card;
+				delete get.event()._get_card;
 				if (event.filterCard(card, player, event)) {
 					return true;
 				}
 			}
-			delete _status.event._get_card;
+			delete get.event()._get_card;
 			return false;
 		},
 		direct: true,
@@ -1955,7 +1955,7 @@ const skills = {
 				let list = [];
 				for (let name of ["sha", "shan"]) {
 					const card = get.autoViewAs({ name }, es);
-					_status.event._get_card = card;
+					get.event()._get_card = card;
 					if (
 						es.some(card => {
 							let mod2 = game.checkMod(card, player, "unchanged", "cardEnabled2", player);
@@ -1964,12 +1964,12 @@ const skills = {
 					) {
 						continue;
 					}
-					delete _status.event._get_card;
+					delete get.event()._get_card;
 					if (event.filterCard(card, player, event)) {
 						list.add(["basic", "", name]);
 					}
 				}
-				delete _status.event._get_card;
+				delete get.event()._get_card;
 				let dialog = ui.create.dialog("止戈", [list, "vcard"], "hidden");
 				if (list.length == 1) {
 					dialog.direct = true;
@@ -2542,7 +2542,7 @@ const skills = {
 						return target != player && target.hasDiscardableCards(player, "he");
 					},
 					ai(target) {
-						return get.effect(target, { name: "guohe_copy2" }, player, player);
+						return get.effect(target, { name: "guohe_copy2" }, get.player(), get.player());
 					},
 				});
 			} else if (num == 3) {
@@ -2560,7 +2560,7 @@ const skills = {
 						return target != player;
 					},
 					ai(target) {
-						return get.damageEffect(target, player, player);
+						return lib.jlsg.ai.aiDamageScore(get.player(), target);
 					},
 				});
 			}
@@ -2948,8 +2948,8 @@ const skills = {
 						} else {
 							att1 = att2 = 0;
 							att3 = -att3;
-							if (target.countCards("he") + 4 < _status.event.discardNum) {
-								att3 *= target.countCards("he") / (_status.event.discardNum - 4);
+							if (target.countCards("he") + 4 < get.event().discardNum) {
+								att3 *= target.countCards("he") / (get.event().discardNum - 4);
 							}
 						}
 						return att1 + att2 + att3;
@@ -4195,9 +4195,10 @@ const skills = {
 			event.result = await player
 				.chooseToDiscard(`###${get.prompt(event.skill, trigger.player)}###你弃置一张手牌并令其弃置一张牌，若其弃置牌为装备牌，你可以将之交给另一名角色`)
 				.set("ai", card => {
-					const target = get.event().getParent().getTrigger().player;
-					if (get.attitude(player, target) < 0 && target.countDiscardableCards(target, "he")) {
-						return 5.5 - get.value(card);
+					const player = get.player(),
+						target = get.event().getParent().getTrigger().player;
+					if (lib.jlsg.ai.aiAttitude(player, target) < 0 && target.countDiscardableCards(target, "he")) {
+						return lib.jlsg.ai.aiSelfDiscardScore(card, player);
 					}
 					return 0;
 				})
@@ -5185,8 +5186,8 @@ const skills = {
 			},
 			result: {
 				player(player) {
-					if (_status.event.dying) {
-						return get.sgnAttitude(player, _status.event.dying);
+					if (get.event().dying) {
+						return get.sgnAttitude(player, get.event().dying);
 					}
 					return Math.sign(get.effect_use(player, { name: "tao" }, player, player));
 				},
@@ -6152,7 +6153,7 @@ const skills = {
 		},
 		filterCard: lib.filter.cardDiscardable,
 		selectCard() {
-			return [1, _status.event.player.getDamagedHp()];
+			return [1, get.player().getDamagedHp()];
 		},
 		check(card) {
 			return 6 - get.value(card);
@@ -6469,7 +6470,7 @@ const skills = {
 			};
 			const chooseButton = function (player, map, num) {
 				const { promise, resolve } = Promise.withResolvers();
-				const event = _status.event;
+				const event = get.event();
 				event.num ??= num;
 				player ??= event.player;
 				if (!event._result) {
@@ -7601,8 +7602,8 @@ const skills = {
 					.set(
 						"ai",
 						function (target) {
-							const att = get.attitude(_status.event.player, target);
-							if (_status.event.du) {
+							const att = get.attitude(get.player(), target);
+							if (get.event().du) {
 								return -att;
 							}
 							return att;
@@ -7955,7 +7956,7 @@ const skills = {
 				if (tag == "notrick") {
 					return true;
 				}
-				return !!((get.attitude(player, _status.event.player) >= 0) ^ (Math.random() > 0.8));
+				return get.attitude(player, get.player()) >= 0 || lib.jlsg.ai.aiNeedDefend(player);
 			},
 		},
 	},
@@ -8260,7 +8261,7 @@ const skills = {
 			order: 6,
 			save: true,
 			skillTagFilter(player) {
-				if (!_status.event.dying || _status.event.dying != player || player.storage.jlsg_tongxin) {
+				if (!get.event().dying || get.event().dying != player || player.storage.jlsg_tongxin) {
 					return false;
 				}
 			},
@@ -8967,10 +8968,10 @@ const skills = {
 				return ui.create.dialog("锦织", [list, "vcard"]);
 			},
 			filter(button, player) {
-				return _status.event.getParent().filterCard({ name: button.link[2] }, player, _status.event.getParent());
+				return get.event().getParent().filterCard({ name: button.link[2] }, player, get.event().getParent());
 			},
 			check(button) {
-				const player = _status.event.player;
+				const player = get.player();
 				const storage = player.getStorage("jlsg_jinzhi");
 				if (player.countCards("h", button.link[2]) > 0 && storage.length < player.countCards("h")) {
 					return 0;
@@ -9048,8 +9049,8 @@ const skills = {
 			},
 			result: {
 				player(player) {
-					if (_status.event.dying) {
-						return get.attitude(player, _status.event.dying);
+					if (get.event().dying) {
+						return get.attitude(player, get.event().dying);
 					}
 					return 1;
 				},
@@ -9106,7 +9107,7 @@ const skills = {
 			const result = await target
 				.chooseToDiscard("he", `弃置${get.cnNumber(cards.length)}张牌，或者失去1点体力`, [cards.length, cards.length])
 				.set("eff", (get.effect(target, { name: "losehp" }, target, target) * 3) / cards.length)
-				.set("ai", c => get.unuseful(c) - _status.event.eff)
+				.set("ai", c => get.unuseful(c) - get.event().eff)
 				.forResult();
 			if (!result.bool) {
 				await target.loseHp(1);
@@ -9321,7 +9322,7 @@ const skills = {
 						if (get.attitude(target, player) >= 0) {
 							return target.isTurnedOver() && _status.currentPhase != target;
 						}
-						return target.isTurnedOver() || _status.currentPhase == target || Math.random() < 0.3;
+						return target.isTurnedOver() || _status.currentPhase == target || target.hp <= 2 || player.countCards("h") >= 4;
 					})(),
 				})
 				.forResult();
@@ -9747,8 +9748,10 @@ const skills = {
 			const result = await player
 				.chooseTarget(true, `请选择${get.translation(trigger.card)}的目标`)
 				.set("selectTarget", [0, game.countPlayer()])
+				.set("_triggerEvent", trigger)
 				.set("ai", target => {
-					const player = get.player();
+					const player = get.player(),
+						trigger = get.event()._triggerEvent;
 					return get.effect(target, trigger.card, trigger.player, player) > 0;
 				})
 				.forResult();
@@ -10131,7 +10134,7 @@ const skills = {
 				.chooseTarget(`###安国：是否少摸一张牌并选择一名角色，令其随机使用一张装备牌？###此牌为:武器牌，其摸X张牌（X为此武器牌的攻击范围）；防具或宝物牌，其回复1点体力；坐骑牌,重复此流程。`)
 				.set("ai", target => {
 					if (get.cardPile(card => get.type(card) == "equip")) {
-						return get.attitude(_status.event.player, target);
+						return get.attitude(get.player(), target);
 					} else {
 						return 0;
 					}
@@ -10300,7 +10303,16 @@ const skills = {
 			return event.source && event.source != player && player.canCompare(event.source, false, true);
 		},
 		check(event, player) {
-			return player.countMark("jlsg_raoshe") < 7 || event.num > 1 || Math.random() < 0.5;
+			const marks = player.countMark("jlsg_raoshe");
+			if (marks >= 7) {
+				return false;
+			}
+			if (event.num > 1 || marks < 4) {
+				return true;
+			}
+			// 绕舍标记接近上限时，仅在手牌有较高拼点胜算时冒险
+			const guess = lib.jlsg.ai.aiCompareGuess(player, event.source);
+			return player.getCards("h").some(card => get.number(card, player) >= guess);
 		},
 		async content(event, trigger, player) {
 			await trigger.source.draw();
@@ -10660,7 +10672,7 @@ const skills = {
 		locked: false,
 		mod: {
 			cardUsable(card) {
-				if (_status.event.skill == "jlsg_choujue") {
+				if (get.event().skill == "jlsg_choujue") {
 					return Infinity;
 				}
 				if (card.storage && card.storage.jlsg_choujue) {
@@ -10730,7 +10742,15 @@ const skills = {
 			return event.player != player;
 		},
 		check(event, player) {
-			return player.isDamaged() && get.attitude(player, event.player) < 0 && Math.random() < 0.6;
+			const ai = lib.jlsg.ai,
+				foe = event.player,
+				dmg = player.getDamagedHp();
+			if (!player.isDamaged() || ai.aiAttitude(player, foe) >= 0) {
+				return false;
+			}
+			const sha = get.autoViewAs({ name: "sha" }, []),
+				lethal = foe.canUse(sha, player, false, false) && player.hp <= 1;
+			return dmg >= 2 || (dmg >= 1 && !lethal && (ai.aiNeedDefend(player) || foe.countCards("h") > player.countCards("h")));
 		},
 		logTarget: "player",
 		async content(event, trigger, player) {
@@ -10897,7 +10917,7 @@ const skills = {
 			event.result = await player
 				.chooseToDiscard(prompt, "he", 2, card => ui.selected.cards.every(cardx => get.suit(cardx) != get.suit(card)))
 				.set("complexCard", true)
-				.set("ai", c => 4 * _status.event.cnt - get.value(c) - 2 * Math.random())
+				.set("ai", c => 4 * get.event().cnt - get.value(c))
 				.set("logSkill", [event.name, trigger.source])
 				.set("chooseonly", true)
 				.set("cnt", cnt)
@@ -10907,7 +10927,7 @@ const skills = {
 			await player.discard(event.cards);
 			const result = await player
 				.chooseControl("伤害+1", "伤害-1")
-				.set("ai", () => _status.event.choice)
+				.set("ai", () => get.event().choice)
 				.set("choice", get.attitude(player, trigger.player) > get.attitude(player, trigger.source) ? 1 : 0)
 				.set("prompt", "撷翠")
 				.set("prompt2", "请选择一项")
@@ -10964,14 +10984,7 @@ const skills = {
 					value = newV;
 					choice = card.name;
 				}
-				for (let key of keys) {
-					let info = _status.event._tempCache[key];
-					for (let i in info) {
-						if (i.indexOf(player.playerid) > -1 && i.endsWith("-") && i.indexOf("c:") == -1) {
-							delete _status.event._tempCache[key][i];
-						}
-					}
-				}
+				lib.jlsg.ai.clearCache(keys, player);
 			}
 			if (num == 0) {
 				next = player.chooseBool(str).set("ai", (event, player) => get.event().choice);
@@ -10986,7 +10999,7 @@ const skills = {
 							target = get.event().target,
 							val = get.buttonValue(button);
 						if (get.attitude(player, target) > 0) {
-							return 1.6 / _status.event.selectButton[0] - val - Math.random() / 2;
+							return 1.6 / get.event().selectButton[0] - val;
 						}
 						return val;
 					})
@@ -11103,7 +11116,7 @@ const skills = {
 			return player == target;
 		},
 		check(card) {
-			return get.number(card) - 3 - Math.random();
+			return get.number(card) - 4;
 		},
 		async precontent(event, _, player) {
 			player
@@ -11249,7 +11262,7 @@ const skills = {
 				return ui.create.dialog("矫诏", [list, "vcard"]);
 			},
 			check(button) {
-				if (_status.event.getParent().type != "phase") {
+				if (get.event().getParent().type != "phase") {
 					return 1;
 				}
 				const player = get.player(),
@@ -11304,8 +11317,8 @@ const skills = {
 			},
 			result: {
 				player(player) {
-					if (_status.event.dying) {
-						return get.attitude(player, _status.event.dying);
+					if (get.event().dying) {
+						return get.attitude(player, get.event().dying);
 					}
 					return 1;
 				},
@@ -11332,7 +11345,7 @@ const skills = {
 				.chooseButton({
 					createDialog: ["矫诏", [list, "vcard"]],
 					ai(button) {
-						return button.link[2] === _status.event.choice[0] && (button.link[3] || true) === (_status.event.choice[1] || true);
+						return button.link[2] === get.event().choice[0] && (button.link[3] || true) === (get.event().choice[1] || true);
 					},
 					choice: (function () {
 						let choice,
@@ -11428,7 +11441,7 @@ const skills = {
 			return null;
 		},
 		filterCard(card, player, event) {
-			event = event || _status.event;
+			event = event || get.event();
 			const filter = event._backup.filterCard;
 			const name = get.name(card, player);
 			if (name == "sha" && filter({ name: "shan", cards: [card] }, player, event)) {
@@ -11458,7 +11471,7 @@ const skills = {
 				}
 			},
 			order(item, player) {
-				if (player && _status.event.type == "phase") {
+				if (player && get.event().type == "phase") {
 					return get.order({ name: "sha" }) + 0.3;
 				}
 				return 10;
@@ -11568,7 +11581,7 @@ const skills = {
 		position: "h",
 		filterCard: lib.filter.cardDiscardable,
 		check(card) {
-			const num = _status.event.player.isTurnedOver() ? 3 : 0;
+			const num = get.player().isTurnedOver() ? 3 : 0;
 			return 6 + num - get.value(card);
 		},
 		filterTarget(card, player, target) {
@@ -11581,7 +11594,7 @@ const skills = {
 			const result = await target
 				.judge({
 					judge(card) {
-						const evt = _status.event.getParent("jlsg_pindi"),
+						const evt = get.event().getParent("jlsg_pindi"),
 							suit = get.suit(card);
 						if (get.color(card) == "black") {
 							return get.sgn(get.attitude(evt.target, evt.player)) * 3;
@@ -11856,7 +11869,7 @@ const skills = {
 			if (get.attitude(player, event.player) > 0 == event.player.hp > 1) {
 				chance += 0.2;
 			}
-			return Math.random() < chance;
+			return chance > 0.5;
 		},
 		async content(event, trigger, player) {
 			const target = trigger.player;
@@ -12145,7 +12158,7 @@ const skills = {
 				if (!card || card.name !== "sha") {
 					return;
 				}
-				let evt = _status.event.getParent("phaseUse");
+				let evt = get.event().getParent("phaseUse");
 				if (evt.name == "phaseUse" && !player.hasHistory("useCard", e => e.card.name == "sha" && e.getParent("phaseUse") === evt)) {
 					return;
 				}
@@ -12172,7 +12185,7 @@ const skills = {
 			directHit_ai: true,
 			skillTagFilter(player, tag, arg) {
 				if (arg && arg.card && arg.card.name == "sha") {
-					let evt = _status.event.getParent("phaseUse");
+					let evt = get.event().getParent("phaseUse");
 					return evt.name == "phaseUse" && !player.hasHistory("useCard", e => e.card.name == "sha" && e.getParent("phaseUse") === evt);
 				}
 			},
@@ -12524,7 +12537,11 @@ const skills = {
 			}
 			return event.player != player;
 		},
-		check: () => true,
+		check(event, player) {
+			const target = event.name == "damage" ? event.source : event.player,
+				ai = lib.jlsg.ai;
+			return ai.aiAttitude(player, target) < 0 || (player.countCards("h") <= 1 && ai.aiNeedDefend(player));
+		},
 		async content(event, trigger, player) {
 			let target = trigger.player;
 			if (trigger.name == "damage") {
@@ -13029,7 +13046,7 @@ const skills = {
 				return ui.create.dialog("活墨", [vcards, "vcard"], "hidden");
 			},
 			check(button) {
-				const player = _status.event.player;
+				const player = get.player();
 				const card = { name: button.link[2], nature: button.link[3] };
 				if (
 					game.hasPlayer(function (current) {
@@ -13095,8 +13112,8 @@ const skills = {
 		},
 		ai: {
 			order() {
-				const player = _status.event.player;
-				const event = _status.event;
+				const player = get.player();
+				const event = get.event();
 				const list = player.getStorage("jlsg_huomo");
 				if (!list.includes("jiu") && event.filterCard({ name: "jiu" }, player, event) && get.effect(player, { name: "jiu" }) > 0) {
 					return 3.1;
@@ -13270,14 +13287,7 @@ const skills = {
 					.chooseTarget()
 					.set("prompt", "天道：是否选择一名角色")
 					.set("prompt2", prompt2.join("，"))
-					.set("ai", target => {
-						if (info[2] < 1 && info[3] < 1) {
-							return 0;
-						}
-						let damage = get.damageEffect(target, get.player(), get.player(), "thunder"),
-							discard = get.effect(target, { name: "guohe_copy2" }, get.player(), get.player());
-						return damage + discard > 0;
-					})
+					.set("ai", target => lib.jlsg.ai.aiTargetScore(get.player(), target, "attack"))
 					.forResult();
 				if (!result?.bool || !result.targets?.length) {
 					return;
@@ -13668,7 +13678,7 @@ const skills = {
 			event.result = await player
 				.chooseCard(prompt, [1, max])
 				.set("ai", card => {
-					let value = get.value(card) / _status.event.dmgCnt;
+					let value = get.value(card) / get.event().dmgCnt;
 					if (!ui.selected.cards.length) {
 						return 7 - get.value(card);
 					}
@@ -13685,12 +13695,12 @@ const skills = {
 					.chooseToDiscard(event.cards.length, "he")
 					.set("dialog", [`###贿生###选择${get.cnNumber(event.cards.length)}张牌弃置，否则获得${get.translation(player)}的一张手牌并防止此伤害`, event.cards])
 					.set("ai", card => {
-						let target = _status.event.target;
-						if (get.attitude(_status.event.player, target) >= 0) {
+						let target = get.event().target;
+						if (get.attitude(get.player(), target) >= 0) {
 							return 0;
 						}
-						let cnt = _status.event.selectCard[0];
-						let value = 8 - cnt * 1.5 - get.value(card) + 2 * Math.random();
+						let cnt = get.event().selectCard[0];
+						let value = 8 - cnt * 1.5 - get.value(card);
 						if (cnt > 1 && cnt == target.countCards("h")) {
 							value -= cnt / 2;
 						}
@@ -13962,10 +13972,10 @@ const skills = {
 			}
 			event.result = await player
 				.chooseTarget(`###${get.prompt(event.skill)}###${prompt2}`, (_, player, target) => {
-					return get.info(event.skill).filterTargetDefault(_status.event.getTrigger(), player, target, false);
+					return get.info(event.skill).filterTargetDefault(get.event().getTrigger(), player, target, false);
 				})
 				.set("ai", target => {
-					return target == _status.event.aiTarget;
+					return target == get.event().aiTarget;
 				})
 				.set("aiTarget", aiTarget)
 				.forResult();
@@ -14030,10 +14040,10 @@ const skills = {
 					}
 					event.result = await player
 						.chooseTarget(`###${get.prompt("jlsg_guolun")}###${prompt2}`, (_, player, target) => {
-							return get.info("jlsg_guolun").filterTargetDefault(_status.event.getTrigger(), player, target, true);
+							return get.info("jlsg_guolun").filterTargetDefault(get.event().getTrigger(), player, target, true);
 						})
 						.set("ai", target => {
-							return target == _status.event.aiTarget;
+							return target == get.event().aiTarget;
 						})
 						.set("aiTarget", aiTarget)
 						.forResult();
@@ -14184,7 +14194,7 @@ const skills = {
 						event.result = await player
 							.chooseCardButton(prompt, cards)
 							.set("ai", button => {
-								let player = _status.event.player;
+								let player = get.player();
 								let card = button.link;
 								let value = get.value(card);
 								let cnt = player.countCards("hx", {
@@ -14845,7 +14855,7 @@ const skills = {
 				return;
 			}
 			let next,
-				evt = _status.event.getParent("phase");
+				evt = get.event().getParent("phase");
 			if (insert && evt && evt.parent && evt.parent.next) {
 				next = game.createEvent("jlsg_xinghan_change", false, evt.parent);
 			} else {
@@ -14877,7 +14887,7 @@ const skills = {
 				//手动失去技能
 				if (event.removeSkill.length) {
 					for (let skill of event.removeSkill) {
-						_status.event.clearStepCache();
+						get.event().clearStepCache();
 						let info = lib.skill[skill];
 						game.broadcastAll(
 							function (player, skill) {
@@ -15246,7 +15256,7 @@ const skills = {
 					let result = await player
 						.chooseTarget(`###${get.prompt("jlsg_qianchong")}###令一名角色回复2点体力或摸其体力上限张牌`)
 						.set("ai", target => {
-							let player = _status.event.player;
+							let player = get.player();
 							let eff = get.recoverEffect(target, player, player);
 							if (target.getDamagedHp() >= 2) {
 								eff += 0.58 * eff;
@@ -15273,7 +15283,7 @@ const skills = {
 						let choice = eff > eff2 ? 0 : 1;
 						result2 = await player
 							.chooseControlList([`令${get.translation(target)}回复2点体力`, `令${get.translation(target)}摸${get.cnNumber(target.maxHp)}张牌`])
-							.set("ai", () => _status.event.choice)
+							.set("ai", () => get.event().choice)
 							.set("choice", choice)
 							.forResult();
 						if (result2.control == "cancel2") {
@@ -15310,7 +15320,7 @@ const skills = {
 					let result = await player
 						.chooseTarget(`###${get.prompt("jlsg_qianchong")}###令一名角色失去2点体力或弃置其体力上限张牌`)
 						.set("ai", target => {
-							let player = _status.event.player;
+							let player = get.player();
 							let eff = 1.4 * get.effect(target, { name: "losehp" }, target, target) * (get.attitude(player, target) - 1);
 							let eff2 = (get.attitude(player, target) - 1) * -Math.min(target.countCards("he"), target.maxHp);
 							return Math.max(eff, eff2);
@@ -15331,7 +15341,7 @@ const skills = {
 						let choice = eff > eff2 ? 0 : 1;
 						result2 = await player
 							.chooseControlList([`令${get.translation(target)}失去2点体力`, `令${get.translation(target)}弃置${get.cnNumber(target.maxHp)}张牌`])
-							.set("ai", () => _status.event.choice)
+							.set("ai", () => get.event().choice)
 							.set("choice", choice)
 							.forResult();
 						if (result2.control == "cancel2") {
@@ -15387,7 +15397,7 @@ const skills = {
 					} else if (cnt == 1) {
 						let color2 = color == "red" ? "black" : "red";
 						let cnt2 = player.getHistory("useCard", e => get.color(e) == color2).length;
-						if (_status.event.getParent("phase").skill || cnt2 > 1) {
+						if (get.event().getParent("phase").skill || cnt2 > 1) {
 							return;
 						}
 						return [1, -8];
@@ -15419,22 +15429,24 @@ const skills = {
 						// 只剩最后一名接收者时强制一次交完全部剩余牌
 						selectCard: select,
 						filterCard(card, player) {
-							return !_status.event.list
+							const list = get.event().list;
+							return !list
 								.map(i => i[1])
 								.flat()
 								.includes(card);
 						},
 						filterTarget(card, player, target) {
-							return player != target && !_status.event.list.map(i => i[0]).includes(target);
+							const list = get.event().list;
+							return player != target && !list.map(i => i[0]).includes(target);
 						},
 						ai1(card) {
 							if (card.name == "du") {
 								return 20;
 							}
 							if (ui.selected.cards.some(c => c.name == "du")) {
-								return -Math.random();
+								return -10;
 							}
-							return Math.random();
+							return lib.jlsg.ai.aiSelfDiscardScore(card, get.player());
 						},
 						ai2(target) {
 							const player = get.event().player,
@@ -15442,7 +15454,7 @@ const skills = {
 							if (ui.selected.cards.some(c => c.name == "du") && !target.hasSkillTag("nodu")) {
 								return -20 * att;
 							}
-							return att + 2 * Math.random();
+							return att * 2 - target.countCards("h") * 0.1;
 						},
 						prompt: `尚俭：将${get.cnNumber(num0)}张手牌分配给其他角色`,
 						prompt2: num == num0 ? null : `剩余${get.cnNumber(num)}张`,
@@ -15768,7 +15780,7 @@ const skills = {
 			let effect = info1.reduce((sum, num) => sum + num, 0),
 				effect2 = info2.reduce((sum, num) => sum + (num > 0 ? num : 0), 0);
 			if (!targets.includes(player)) {
-				effect2 += get.effect(player, event.card, event.player, player) * Math.random();
+				effect2 += get.effect(player, event.card, event.player, player) * 0.8;
 			}
 			if (player.countCards("h") === 1) {
 				effect2 *= 0.5;
@@ -15917,11 +15929,13 @@ const skills = {
 							return 0;
 						}
 						if (evt && (evt.ai || evt.ai1)) {
-							const tmp = _status.event;
-							_status.event = evt;
-							const result = (evt.ai || evt.ai1)(card, player, evt);
-							_status.event = tmp;
-							return result;
+							const tmp = get.event();
+							try {
+								_status.event = evt;
+								return (evt.ai || evt.ai1)(card, player, evt);
+							} finally {
+								_status.event = tmp;
+							}
 						}
 						return 1;
 					})
@@ -16036,8 +16050,8 @@ const skills = {
 			respondSha: true,
 			result: {
 				player(player) {
-					if (_status.event.dying) {
-						return get.attitude(player, _status.event.dying);
+					if (get.event().dying) {
+						return get.attitude(player, get.event().dying);
 					}
 					return 1;
 				},
@@ -16191,8 +16205,8 @@ const skills = {
 				.set("filterTarget", (card, player, target) => target != player)
 				.set("complexTarget", true)
 				.set("ai", target => {
-					if (!_status.event.extraAIed) {
-						_status.event.extraAIed = true;
+					if (!get.event().extraAIed) {
+						get.event().extraAIed = true;
 						const { player, sum, extraAI, check } = get.event();
 						const bool = extraAI(check, player, sum);
 					}
@@ -16223,23 +16237,22 @@ const skills = {
 						let ix = 0;
 						CacheContext.setCacheContext(new CacheContext({ lib, game, get }));
 						CacheContext.setInCacheEnvironment(true);
-						let checkix = check(targets[0], targets2);
-						for (i = 1; i < targets.length; i++) {
-							let checkixtmp = check(targets[i], targets2);
-							if (checkixtmp > checkix) {
-								ix = i;
-								checkix = checkixtmp;
+						try {
+							let checkix = check(targets[0], targets2);
+							for (i = 1; i < targets.length; i++) {
+								let checkixtmp = check(targets[i], targets2);
+								if (checkixtmp > checkix) {
+									ix = i;
+									checkix = checkixtmp;
+								}
 							}
-						}
-						if (check(targets[ix]) <= 0) {
-							if (ok) {
-								CacheContext.setInCacheEnvironment(false);
-								CacheContext.removeCacheContext();
+							if (check(targets[ix]) <= 0 && ok) {
 								return;
 							}
+						} finally {
+							CacheContext.setInCacheEnvironment(false);
+							CacheContext.removeCacheContext();
 						}
-						CacheContext.setInCacheEnvironment(false);
-						CacheContext.removeCacheContext();
 						targets[ix].classList.add("selected");
 						ui.selected.targets.push(targets[ix]);
 						game.check();
@@ -16370,7 +16383,7 @@ const skills = {
 				.chooseControl(list)
 				.set("prompt", "断念：请选择一项")
 				.set("choiceList", choiceList)
-				.set("ai", () => _status.event.choice)
+				.set("ai", () => get.event().choice)
 				.set(
 					"choice",
 					(function () {
@@ -16666,9 +16679,9 @@ const skills = {
 							} else {
 								result.bool = null;
 							}
-							_status.event.cardname = "shandian";
+							get.event().cardname = "shandian";
 							game.checkMod(target, result, "judge", target);
-							delete _status.event.cardname;
+							delete get.event().cardname;
 							if (result.bool && damage >= 0) {
 								if (att > 0) {
 									return 8 - value;

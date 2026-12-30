@@ -1929,7 +1929,7 @@ export default {
 						player: "useCardToPlayered",
 					},
 					filter(event, player) {
-						const phaseUse = _status.event.getParent("phaseUse");
+						const phaseUse = get.event().getParent("phaseUse");
 						if (phaseUse.name != "phaseUse" || phaseUse.player != player || player.hasSkill("jlsg_lvezhen_ban")) {
 							return false;
 						}
