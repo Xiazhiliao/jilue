@@ -351,7 +351,7 @@ export async function precontent(config, originalPack) {
 					return get.recoverEffect(target, player, player) * num;
 				}
 				if (type === "loseHp") {
-					return -get.damageEffect(target, player, player) * num;
+					return get.damageEffect(target, player, player) * num;
 				}
 				return 0;
 			},
@@ -409,20 +409,6 @@ export async function precontent(config, originalPack) {
 				}
 				return -att * 3 + ai.aiDamageScore(player, target) * 1.5 + (hp <= 1 ? 2.5 : hp <= 2 ? 1.2 : 0) - hand * 0.2;
 			},
-			/** 从候选列表中选出指定场景下的最优目标 */
-			aiPickTarget(player, list, mode = "attack") {
-				const ai = lib.jlsg.ai;
-				let best = null,
-					score = -Infinity;
-				for (const target of list) {
-					const val = ai.aiTargetScore(player, target, mode);
-					if (val > score) {
-						score = val;
-						best = target;
-					}
-				}
-				return best;
-			},
 			/** 弃置己方牌时的保留评分（越高越值得弃置，优先低价值牌） */
 			aiSelfDiscardScore(card, player) {
 				if (!card) {
@@ -431,28 +417,6 @@ export async function precontent(config, originalPack) {
 				const pos = get.position(card),
 					value = get.value(card, player);
 				return 10 - value + (pos === "e" && get.subtypes(card).some(sub => sub.startsWith("equip")) ? 1 : 0);
-			},
-			/** 拼点选牌评分：根据是否希望获胜和对手点数期望估值 */
-			aiCompareCardScore(card, player, target, wantWin = true) {
-				const num = get.number(card, player),
-					guess = lib.jlsg.ai.aiCompareGuess(player, target),
-					selfValue = get.value(card, player);
-				if (wantWin) {
-					return (num > guess ? 4 + num - guess : -(guess - num)) - selfValue * 0.15;
-				}
-				return (num < guess ? 4 + guess - num : -(num - guess)) - selfValue * 0.15;
-			},
-			/** 付出体力/手牌换取收益的 chooseBool 决策 */
-			aiCostBenefit(player, gain, hpCost = 0, cardCost = 0) {
-				if (!player?.isIn()) {
-					return false;
-				}
-				let cost = cardCost;
-				if (hpCost > 0) {
-					const lethal = player.hp <= hpCost && !player.hasSkillTag("jueqing", false, player);
-					cost += hpCost * (lethal ? 20 : lib.jlsg.ai.aiNeedDefend(player) ? 6 : 3.5);
-				}
-				return gain > cost;
 			},
 			/** 从若干技能中评估优先选择的技能价值 */
 			aiSkillValue(skill, player) {
@@ -481,8 +445,23 @@ export async function precontent(config, originalPack) {
 				}
 				return val;
 			},
-			/** 清理当前缓存上下文中指定方法的缓存结果（用于虚拟牌估值变化后的补救） */
-			clearCache(methods) {
+			/** 清理 dcpandi 临时缓存及当前缓存上下文结果（用于虚拟牌估值变化后的补救） */
+			clearCache(methods, player) {
+				const event = get.event(),
+					tempCache = event?._tempCache;
+				if (tempCache) {
+					for (const method of methods) {
+						const cache = tempCache[method];
+						if (!cache) {
+							continue;
+						}
+						for (const key in cache) {
+							if (!player || (key.indexOf(player.playerid) > -1 && key.endsWith("-") && key.indexOf("c:") == -1)) {
+								delete cache[key];
+							}
+						}
+					}
+				}
 				const context = CacheContext.getCacheContext();
 				if (!context?.storageMap) {
 					return;

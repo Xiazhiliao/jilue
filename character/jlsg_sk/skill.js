@@ -9748,10 +9748,10 @@ const skills = {
 			const result = await player
 				.chooseTarget(true, `请选择${get.translation(trigger.card)}的目标`)
 				.set("selectTarget", [0, game.countPlayer()])
-				.set("trigger", trigger)
+				.set("_triggerEvent", trigger)
 				.set("ai", target => {
 					const player = get.player(),
-						trigger = get.event().trigger;
+						trigger = get.event()._triggerEvent;
 					return get.effect(target, trigger.card, trigger.player, player) > 0;
 				})
 				.forResult();
@@ -10984,7 +10984,7 @@ const skills = {
 					value = newV;
 					choice = card.name;
 				}
-				lib.jlsg.ai.clearCache(keys);
+				lib.jlsg.ai.clearCache(keys, player);
 			}
 			if (num == 0) {
 				next = player.chooseBool(str).set("ai", (event, player) => get.event().choice);

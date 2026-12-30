@@ -2326,7 +2326,7 @@ const skills = {
 								value = newV;
 							}
 							// 虚拟牌估值变化后清理当前缓存上下文中的相关计算结果
-							lib.jlsg.ai.clearCache(keys);
+							lib.jlsg.ai.clearCache(keys, player);
 						}
 						if (choice) {
 							const storage = player.getStorage("jlsgsy_quanqing", { shown: [], targets: [] });
