@@ -64,7 +64,7 @@ const skills = {
 			const scene = jlsgAi.aiScene(player);
 			let score = 0;
 			if (name == "tao" || name == "shan" || name == "wuxie") {
-				score = player.isWounded() || jlsgAi.aiNeedDefend(player) ? 6 : 1;
+				score = player.isDamaged() || jlsgAi.aiNeedDefend(player) ? 6 : 1;
 			} else if (name == "sha" || name == "juedou" || name == "huogong" || get.tag(vcard, "damage")) {
 				const foe = jlsgAi.aiBestTarget(player, targets, "attack");
 				score = foe ? jlsgAi.aiOffenseScore(player, foe, 1, nature) * 1.2 + 2 : 0;
@@ -1610,7 +1610,7 @@ const skills = {
 				await player.viewCards("牌堆顶的牌", cards);
 				const result = await player
 					.chooseButton(["遗计", "请选择要分配的牌", cards], [1, 3])
-					.set("ai", ({ link }) => get.value(link, get.player()) + (get.player().isWounded() && link.name == "tao" ? 4 : 0))
+					.set("ai", ({ link }) => get.value(link, get.player()) + (get.player().isDamaged() && link.name == "tao" ? 4 : 0))
 					.forResult();
 				event.cards = result?.bool ? result.links : [];
 			} else {

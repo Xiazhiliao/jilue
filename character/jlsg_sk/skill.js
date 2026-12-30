@@ -7309,7 +7309,7 @@ const skills = {
 								if (!info || info.target !== player || !cards.some(cardx => get.suit(cardx, false) == info.suit)) {
 									continue;
 								}
-								eff += lib.jlsg.ai.aiDamageScore(current, player) / 10;
+								eff -= lib.jlsg.ai.aiDamageScore(current, player) / 10;
 							}
 							return [1, eff];
 						},
@@ -9112,7 +9112,7 @@ const skills = {
 			const chooseCard = await player
 				.chooseCard("鱼忧：选择一张牌保留", true)
 				.set("filterCard", (card, player) => get.event().cardx?.includes(card))
-				.set("ai", card => lib.jlsg.ai.aiSelfDiscardScore(card, get.player()))
+				.set("ai", card => get.value(card, get.player()))
 				.set("cardx", cards)
 				.forResult();
 			if (chooseCard.bool) {
@@ -12026,7 +12026,7 @@ const skills = {
 							} else {
 								val2 -= damage;
 							}
-							return -val2;
+							return val2;
 						},
 						att: get.attitude(player, target),
 						type,

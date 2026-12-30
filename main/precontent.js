@@ -560,7 +560,7 @@ export async function precontent(config, originalPack) {
 					return 0;
 				}
 				let score = jlsgAi.aiSupportScore(player, target, type, num);
-				if (type === "recover" && target.isWounded()) {
+				if (type === "recover" && target.isDamaged()) {
 					score += 1.2;
 				}
 				if (jlsgAi.aiNeedDefend(player) && target === player) {
@@ -593,7 +593,7 @@ export async function precontent(config, originalPack) {
 					pos = get.position(card),
 					defend = jlsgAi.aiNeedDefend(player);
 				let score = jlsgAi.aiSelfDiscardScore(card, player);
-				if (name === "tao" && (defend || player.isWounded())) {
+				if (name === "tao" && (defend || player.isDamaged())) {
 					score -= 8;
 				} else if (name === "shan" && defend) {
 					score -= 4;

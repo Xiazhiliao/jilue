@@ -2630,7 +2630,7 @@ const skills = {
 						target = get.event().target,
 						jlsgAi = lib.jlsg.ai;
 					if (jlsgAi.aiAttitude(player, target) > 0) {
-						return get.value(button.link, target) + (target.isWounded() && button.link.name == "tao" ? 4 : 0);
+						return get.value(button.link, target) + (target.isDamaged() && button.link.name == "tao" ? 4 : 0);
 					}
 					return -jlsgAi.aiCardWeight(button.link, target, player) * 0.5;
 				})
@@ -4364,7 +4364,7 @@ const skills = {
 					prompt: str,
 					filterTarget: lib.filter.notMe,
 					ai1(card) {
-						return lib.jlsg.ai.aiSpendCardScore(card, get.player());
+						return get.value(card, get.player());
 					},
 					ai2(target) {
 						const jlsgAi = lib.jlsg.ai;
@@ -5100,7 +5100,7 @@ const skills = {
 						return source.getUseValue(card, false, false) - get.value(card) - 1;
 					}
 					if (jlsgAi.aiAttitude(player, source) > 1) {
-						return source.getUseValue(card, false, false) + (source.isWounded() && card.name == "tao" ? 4 : 0);
+						return source.getUseValue(card, false, false) + (source.isDamaged() && card.name == "tao" ? 4 : 0);
 					}
 					return source.getUseValue(card, false, false) - get.value(card) * 0.8;
 				})

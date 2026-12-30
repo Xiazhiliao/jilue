@@ -2623,7 +2623,7 @@ const skills = {
 						const self = get.player(),
 							list = get.event().targets;
 						const gain = list.reduce((sum, target) => sum + lib.jlsg.ai.aiDamageScore(self, target, 1), 0);
-						const cost = lib.jlsg.ai.aiDamageScore(self, self, 1) + (self.hp <= 2 ? 2 : 0);
+						const cost = -lib.jlsg.ai.aiDamageScore(self, self, 1) + (self.hp <= 2 ? 2 : 0);
 						return gain > cost;
 					})
 					.set("targets", targets)
@@ -5444,7 +5444,7 @@ const skills = {
 					return ally ? 1 + (ally.hp <= 2 ? 1.5 : 0) : 0;
 				},
 				target(player, target) {
-					return lib.jlsg.ai.aiAttitude(player, target) * 3 + (target.hp <= 2 ? 2 : 0) + (target.isWounded() ? 1 : 0);
+					return lib.jlsg.ai.aiAttitude(player, target) * 3 + (target.hp <= 2 ? 2 : 0) + (target.isDamaged() ? 1 : 0);
 				},
 			},
 		},
@@ -5465,7 +5465,7 @@ const skills = {
 							filterTarget: lib.filter.notMe,
 							ai(target) {
 								const player = get.player();
-								return lib.jlsg.ai.aiAttitude(player, target) * 3 + (target.hp <= 2 ? 3 : 0) + (target.isWounded() ? 1 : 0) - 1;
+								return lib.jlsg.ai.aiAttitude(player, target) * 3 + (target.hp <= 2 ? 3 : 0) + (target.isDamaged() ? 1 : 0) - 1;
 							},
 						})
 						.forResult();
@@ -6111,7 +6111,7 @@ const skills = {
 						target = event.getTrigger().player,
 						stock = target.getStockSkills(),
 						scores = {
-							取其1点体力上限和体力: (player.isWounded() ? 3 : 1) + (target.hp <= 2 ? 2 : 0) + (target.maxHp <= 2 ? -2 : 0),
+							取其1点体力上限和体力: (player.isDamaged() ? 3 : 1) + (target.hp <= 2 ? 2 : 0) + (target.maxHp <= 2 ? -2 : 0),
 							取其摸牌阶段的一摸牌数: 1.5 + (lib.jlsg.ai.aiNeedDefend(player) ? 1.5 : 0),
 							取其一个技能: 1 + (stock.length ? Math.max(...stock.map(s => get.skillRank(s, "outin"))) / 3 : 0),
 							令其不能使用装备牌: target.countCards("e") * 0.8 + (target.hasSkillTag("maixie") ? 1 : 0),
@@ -6418,7 +6418,7 @@ const skills = {
 					} else if (key == "loseHp") {
 						return lib.jlsg.ai.aiAidScore(player, target, "recover", num);
 					}
-					return lib.jlsg.ai.aiAttitude(player, target) * 3 + (target.isWounded() ? 1 : 0);
+					return lib.jlsg.ai.aiAttitude(player, target) * 3 + (target.isDamaged() ? 1 : 0);
 				})
 				.set("key", name)
 				.set("num", num)
@@ -9140,11 +9140,11 @@ const skills = {
 							if (name == "hufu") {
 								return 1;
 							} else if (name == "tao") {
-								return lib.jlsg.ai.aiNeedDefend(player) || player.isWounded() ? 2 : 0.8;
+								return lib.jlsg.ai.aiNeedDefend(player) || player.isDamaged() ? 2 : 0.8;
 							} else if (name == "sha") {
 								return game.hasPlayer(target => lib.jlsg.ai.aiAttitude(player, target) < 0) ? 1.5 : 0.2;
 							} else if (name == "jiu") {
-								return player.isWounded() ? 0.7 : 0.3;
+								return player.isDamaged() ? 0.7 : 0.3;
 							}
 							return 0.1;
 						})
