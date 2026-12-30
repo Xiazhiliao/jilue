@@ -186,7 +186,7 @@ const skills = {
 					createDialog: [`###${get.translation(event.name)}###请选择一项技能令${get.translation(target)}获得其复制`, [skills, "skill"]],
 					forced: true,
 					ai(button) {
-						return get.skillRank(button.link);
+						return lib.jlsg.ai.aiSkillValue(button.link, get.player());
 					},
 				})
 				.forResult();
@@ -207,7 +207,7 @@ const skills = {
 						return 0;
 					}
 					const skills = get.info("jlsg_chuanhun").getCopyableSkills(player, target);
-					return Math.max(0, ...skills.map(skill => get.skillRank(skill)));
+					return Math.max(0, ...skills.map(skill => lib.jlsg.ai.aiSkillValue(skill, player)));
 				},
 			},
 		},
@@ -288,6 +288,9 @@ const skills = {
 		},
 		ai: {
 			order(item, player) {
+				if (player.hp <= 1 || lib.jlsg.ai.aiNeedDefend(player)) {
+					return 0;
+				}
 				if (player.hasCards("hs", card => get.tag(card, "draw") && player.hasUseTarget(card))) {
 					return 0;
 				}
@@ -295,12 +298,13 @@ const skills = {
 			},
 			result: {
 				player(player, target) {
-					if (!target) {
+					if (!target || player.hp <= 1) {
 						return 0;
 					}
-					const eff1 = get.effect(player, { name: "losehp" }, player, player) / 10,
-						eff2 = get.effect(target, { name: "shunshou_copy2" }, player, player) / 10;
-					return [1, eff1 + eff2];
+					const jlsgAi = lib.jlsg.ai,
+						eff1 = get.effect(player, { name: "losehp" }, player, player) / 10,
+						eff2 = jlsgAi.aiCardsValue(target.getCards("h"), player) / 10;
+					return [1, eff1 + eff2 + (jlsgAi.aiNeedDefend(player) ? -1 : 0)];
 				},
 				target: -1,
 			},
@@ -613,7 +617,7 @@ const skills = {
 		},
 		filterCard: lib.filter.all,
 		check(card) {
-			return 8 - get.value(card);
+			return lib.jlsg.ai.aiSelfDiscardScore(card, get.player());
 		},
 		selectTarget() {
 			const player = get.player();
@@ -630,7 +634,7 @@ const skills = {
 			result: {
 				player: 1,
 				target(player, target) {
-					return get.attitude(player, target);
+					return lib.jlsg.ai.aiTargetScore(player, target, "attack");
 				},
 			},
 		},
@@ -787,9 +791,10 @@ const skills = {
 					prompt: get.prompt(event.skill),
 					prompt2: "消耗8点蓄力值，交换你的手牌和弃牌堆",
 					ai(event, player) {
-						const discardPile = Array.from(ui.discardPile.childNodes) || [],
+						const jlsgAi = lib.jlsg.ai,
+							discardPile = Array.from(ui.discardPile.childNodes) || [],
 							hs = player.getCards("h");
-						return discardPile.length >= hs.length && get.value(discardPile, player) >= get.value(hs, player);
+						return jlsgAi.aiCardsValue(discardPile, player) - jlsgAi.aiCardsValue(hs, player) > (jlsgAi.aiNeedDefend(player) ? 6 : 2);
 					},
 				})
 				.forResult();
@@ -870,7 +875,9 @@ const skills = {
 			return event.name != "phase" || game.phaseNumber == 0;
 		},
 		check() {
-			return get.effect(get.player(), { name: "draw" }, get.player(), get.player()) > 0;
+			const player = get.player(),
+				jlsgAi = lib.jlsg.ai;
+			return player.hp > 1 && get.effect(player, { name: "draw" }, player, player) > 0 && jlsgAi.aiCardsValue(player.getCards("h", { color: "black" }), player) < 12;
 		},
 		async content(event, trigger, player) {
 			await player.draw({ num: 2 });
@@ -1086,8 +1093,9 @@ const skills = {
 		prompt: "彩翼：是否弃置所有手牌并摸四张牌？",
 		frequent: "check",
 		check(event, player) {
-			const hs = player.getCards("h");
-			return hs.filter(card => player.getUseValue(card) > 0).length < 4;
+			const jlsgAi = lib.jlsg.ai,
+				hs = player.getCards("h");
+			return hs.filter(card => player.getUseValue(card) > 0).length < 4 && !jlsgAi.aiNeedDefend(player) && jlsgAi.aiCardsValue(hs, player) <= 14;
 		},
 		async content(event, trigger, player) {
 			let suits = [];
@@ -1267,7 +1275,7 @@ const skills = {
 					return false;
 				},
 				check(card) {
-					return 1 / Math.max(0.1, get.value(card));
+					return lib.jlsg.ai.aiSelfDiscardScore(card, get.player());
 				},
 				ignoreMod: true,
 				popname: true,
@@ -1308,9 +1316,8 @@ const skills = {
 			return player.hasCards("h");
 		},
 		check(event, player) {
-			return game.hasPlayer(function (cur) {
-				return get.attitude(player, cur) != 0;
-			});
+			const jlsgAi = lib.jlsg.ai;
+			return game.hasPlayer(cur => get.attitude(player, cur) < 0);
 		},
 		async content(event, trigger, player) {
 			await player.showHandcards();
@@ -1322,14 +1329,8 @@ const skills = {
 				.chooseControl({
 					controls: event.list,
 					ai(event, player) {
-						return event.list
-							.map(suit => [suit, player.countCards("h", { suit })])
-							.reduce((result, info) => {
-								if (info[1] > result[1]) {
-									return info;
-								}
-								return result;
-							})[0];
+						const jlsgAi = lib.jlsg.ai;
+						return event.list.map(suit => [suit, player.countCards("h", { suit }) * 2 - jlsgAi.aiCardsValue(player.getCards("h", { suit }), player)]).reduce((result, info) => (info[1] > result[1] ? info : result))[0];
 					},
 				})
 				.forResult();
@@ -1499,8 +1500,9 @@ const skills = {
 					return lib.filter.canBeGained(card, get.event().target, player, event);
 				})
 				.set("ai", card => {
-					if (get.event().att < 0) {
-						return 10 - get.value(card);
+					const evt = get.event();
+					if (evt.att < 0) {
+						return lib.jlsg.ai.aiCardWeight(card, evt.target, get.player()) + lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) * 0.5;
 					}
 					return 0;
 				})
@@ -1590,7 +1592,7 @@ const skills = {
 					return get.type2(card) == "trick";
 				},
 				ai1(card) {
-					return 6 - get.value(card);
+					return lib.jlsg.ai.aiSelfDiscardScore(card, get.player());
 				},
 				log: false,
 				popname: true,
@@ -1645,6 +1647,9 @@ const skills = {
 			order: 20,
 			result: {
 				player: 1,
+				target(player, target) {
+					return target.countCards("h", "sha") > 0 ? lib.jlsg.ai.aiTargetScore(player, target, "disrupt") : 0;
+				},
 			},
 		},
 	},
@@ -2020,7 +2025,7 @@ const skills = {
 		logTarget: "source",
 		frequent: "check",
 		check(event, player) {
-			return true;
+			return get.attitude(player, event.source) < 0 && event.source.countCards("h", { color: "red" }) > 0;
 		},
 		async content(event, trigger, player) {
 			await player.viewHandcards(trigger.source);
@@ -2030,6 +2035,9 @@ const skills = {
 				visible: true,
 				filterButton(button) {
 					return get.color(button.link) == "red";
+				},
+				ai(button) {
+					return lib.jlsg.ai.aiCardWeight(button.link, get.event().target, get.player());
 				},
 			});
 		},
@@ -2091,7 +2099,7 @@ const skills = {
 						.chooseControl({
 							controls,
 							ai() {
-								return 1;
+								return Math.max(0, controls.indexOf("手牌"));
 							},
 						})
 						.forResult();
@@ -2156,7 +2164,11 @@ const skills = {
 		ai: {
 			order: 4,
 			result: {
-				target: -1,
+				target(player, target) {
+					const enemy = get.attitude(player, target) < 0,
+						cards = target.getCards("h", { color: "black" });
+					return enemy ? lib.jlsg.ai.aiCardsValue(cards, player) / 3 + lib.jlsg.ai.aiTargetScore(player, target, "disrupt") * 0.2 : -1;
+				},
 			},
 			/*
 			result: {
@@ -2191,15 +2203,16 @@ const skills = {
 				.chooseTarget({
 					prompt: get.prompt(event.skill),
 					ai(target) {
-						const att = get.attitude(get.player(), target);
+						const player = get.player(),
+							jlsgAi = lib.jlsg.ai;
 						let eff = 0;
 						if (target.isLinked()) {
-							eff++;
+							eff += 1 + Math.max(0, ...game.filterPlayer(current => current !== target && current.isLinked()).map(current => (jlsgAi.aiAttitude(player, current) < 0 ? 1 : -1)));
 						}
 						if (target.isTurnedOver()) {
-							eff++;
+							eff += 1;
 						}
-						return eff * att;
+						return eff * jlsgAi.aiAttitude(player, target);
 					},
 				})
 				.forResult();
@@ -2436,8 +2449,8 @@ const skills = {
 						});
 					let js = [],
 						es = [],
-						minNum1 = 0,
-						minNum2 = 0;
+						minNum1 = Infinity,
+						minNum2 = Infinity;
 					game.countPlayer(function (current) {
 						if (get.attitude(player, current) > 0) {
 							js = js.concat(current.getCards("j"));
@@ -2542,7 +2555,8 @@ const skills = {
 						return target != player && target.hasDiscardableCards(player, "he");
 					},
 					ai(target) {
-						return get.effect(target, { name: "guohe_copy2" }, get.player(), get.player());
+						const player = get.player();
+						return lib.jlsg.ai.aiCardsValue(target.getCards("hej"), player) / 3 + lib.jlsg.ai.aiTargetScore(player, target, "disrupt") * 0.2;
 					},
 				});
 			} else if (num == 3) {
@@ -2853,7 +2867,8 @@ const skills = {
 						prompt: get.prompt(event.skill),
 						list: ["此【杀】不可被【闪】响应", "此【杀】伤害+1"],
 						ai(event, player) {
-							return event.effect >= 1;
+							const target = event.targets?.[0] || get.event().getParent().targets?.[0];
+							return !target || target.countCards("h", "shan") > 0 || lib.jlsg.ai.aiLethal(target, event.effect + 1) ? 0 : 1;
 						},
 					})
 					.forResult();
@@ -2866,7 +2881,8 @@ const skills = {
 					.chooseBool({
 						prompt: `###${get.prompt(event.skill)}###令此【杀】不可被【闪】响应且伤害+1`,
 						ai(event, player) {
-							return event.effect >= 1;
+							const target = event.targets?.[0] || get.event().getParent().targets?.[0];
+							return !target || target.countCards("h", "shan") > 0 || lib.jlsg.ai.aiLethal(target, event.effect + 1) ? true : false;
 						},
 					})
 					.forResult();
@@ -2940,7 +2956,7 @@ const skills = {
 							} else if (target.countCards("he") <= 1) {
 								att3 = -att3;
 							}
-							att3 += 0.5 * Math.random();
+							att3 += target.countCards("he") >= 4 ? 0.3 : 0;
 							if (target.countCards("he") == 2) {
 								att3 = -0.4 * att3;
 							}
@@ -3118,8 +3134,14 @@ const skills = {
 		ai: {
 			order: 6,
 			result: {
-				player: 0.5,
-				target: -0.5,
+				player(player, target) {
+					const jlsgAi = lib.jlsg.ai;
+					return target ? jlsgAi.aiCardsValue(player.getCards("h"), player) - jlsgAi.aiCardsValue(target.getCards("h"), player) : 0.5;
+				},
+				target(player, target) {
+					const jlsgAi = lib.jlsg.ai;
+					return jlsgAi.aiCardsValue(target.getCards("h"), player) - jlsgAi.aiCardsValue(player.getCards("h"), player);
+				},
 			},
 		},
 	},
@@ -3154,7 +3176,7 @@ const skills = {
 					ai(target) {
 						const player = get.player(),
 							card = { name: "guohe_copy2" };
-						return get.effect(player, card, target, player) + get.effect(target, card, player, player) - 1;
+						return get.effect(player, card, target, player) + get.effect(target, card, player, player) - 1 + lib.jlsg.ai.aiTargetScore(player, target, "disrupt") * 0.2;
 					},
 				})
 				.forResult();
@@ -3524,10 +3546,11 @@ const skills = {
 						if (!controls.includes("选项一")) {
 							return "cancel2";
 						}
-						let coeff = 0.5 * event.getRand() + 0.75;
-						let targetHEValue = coeff * event.target.getCards("h").reduce((a, b) => a + get.value(b, event.target), 0) + event.target.getCards("e").reduce((a, b) => a + get.value(b, event.target), 0),
-							playerHEValue = player.getCards("he").reduce((a, b) => a + get.value(b, player), 0);
-						return -coeff * targetHEValue * get.attitude(player, event.target) - playerHEValue * get.attitude(player, player) > 0 ? 0 : "cancel2";
+						const jlsgAi = lib.jlsg.ai,
+							att = jlsgAi.aiAttitude(player, event.target);
+						const targetHEValue = jlsgAi.aiCardsValue(event.target.getCards("he"), event.target),
+							playerHEValue = jlsgAi.aiCardsValue(player.getCards("he"), player);
+						return targetHEValue * Math.max(0, -att) - playerHEValue > 1 ? 0 : "cancel2";
 					}
 				})
 				.forResult();
@@ -3651,11 +3674,13 @@ const skills = {
 					ai(button) {
 						const { player, target, att } = get.event();
 						if (event.visible || target.isUnderControl(true, player) || player.hasSkillTag("viewHandcard", null, target, true)) {
-							if (att <= 0) {
-								return get.buttonValue(button);
+							if (att < 0) {
+								const card = button.link;
+								const name = get.name(card);
+								return ["tao", "jiu"].includes(name) ? 12 - get.value(card, player) : get.type(card) != "basic" ? 8 - get.value(card, player) : 4 - get.value(card, player);
 							}
 						}
-						return event.getRand(button.link.cardid);
+						return 0;
 					},
 					att: get.attitude(player, trigger.player),
 				})
@@ -3764,11 +3789,10 @@ const skills = {
 						return player.canCompare(target);
 					},
 					ai(target) {
-						const { player, num } = get.event();
-						let eff = -get.attitude(player, target) - get.attitude(player, player),
-							playerExpect = ((num - 1) / 13) ** target.countCards("h");
-						eff += 2 * playerExpect * get.attitude(player, player) + 2 * (1 - playerExpect) * get.attitude(player, target) + 1;
-						return eff;
+						const player = get.player(),
+							jlsgAi = lib.jlsg.ai,
+							winRate = jlsgAi.aiCompareWinRate(player, target);
+						return jlsgAi.aiAttitude(player, target) < 0 ? winRate * 3 + jlsgAi.aiTargetScore(player, target, "disrupt") * 0.2 : -3;
 					},
 					num: player.getCards("h").reduce((a, b) => (a < get.number(b) ? get.number(b) : a), 0),
 				})
@@ -3917,14 +3941,12 @@ const skills = {
 		audio: "ext:极略/audio/skill:1",
 		trigger: { player: "phaseJieshuBegin" },
 		check(event, player) {
-			const num = game.filterPlayer(p => p != player && player.inRangeOf(p)).length;
+			const jlsgAi = lib.jlsg.ai;
 			if (player.isTurnedOver()) {
 				return true;
 			}
-			if (num > 2) {
-				return true;
-			}
-			return false;
+			const foes = game.filterPlayer(p => get.attitude(player, p) < 0 && player.inRangeOf(p)).length;
+			return foes > 2 || (foes > 0 && jlsgAi.aiNeedDefend(player) && player.hp <= 1);
 		},
 		async content(event, trigger, player) {
 			const num = game.filterPlayer(p => p != player && player.inRangeOf(p)).length;
@@ -3995,9 +4017,9 @@ const skills = {
 						if (diff >= 1) {
 							if (ui.selected.cards.length == 0) {
 								if (att > 0) {
-									return get.value(card);
+									return get.value(card, target);
 								}
-								return 7.5 - get.value(card);
+								return lib.jlsg.ai.aiSelfDiscardScore(card, player);
 							}
 							if (ui.selected.cards.length >= 1) {
 								return -1;
@@ -4174,7 +4196,7 @@ const skills = {
 							prompt: get.prompt(event.name, trigger.player),
 							prompt2: "令其摸一张牌",
 							ai(event, player) {
-								return get.effect(event.target, { name: "draw" }, player, player) > 0;
+								return lib.jlsg.ai.aiSupportScore(player, event.target, "draw") > 0;
 							},
 						})
 						.forResult();
@@ -4262,7 +4284,7 @@ const skills = {
 		trigger: { player: "damageBegin3" },
 		frequent: "check",
 		check(event, player) {
-			return get.effect(player, { name: "draw" }, player, player) > 0;
+			return player.hp > 1 && get.damageEffect(event.source, player, player, event.nature) > 0 && get.effect(player, { name: "draw" }, player, player) > 0;
 		},
 		async content(event, trigger, player) {
 			await player.draw();
@@ -4438,6 +4460,9 @@ const skills = {
 							});
 							const discard = check(list, 0),
 								draw = check(list, 1);
+							if (discard[1][0] <= 0 && draw[1][1] <= 0) {
+								return { bool: false };
+							}
 							if (discard[1][0] > draw[1][1]) {
 								return {
 									bool: true,
@@ -4501,10 +4526,11 @@ const skills = {
 						return player != target;
 					},
 					ai1(card) {
-						return 20 - get.equipValue(card);
+						return lib.jlsg.ai.aiSelfDiscardScore(card, get.event().target) + get.equipValue(card) * 0.2;
 					},
 					ai2(target) {
-						return get.attitude(event.target, target) > 0;
+						const player = get.player();
+						return lib.jlsg.ai.aiAttitude(player, target) > 0 ? lib.jlsg.ai.aiTargetScore(player, target, "equip") + 1 : -1;
 					},
 				})
 				.forResult();
@@ -4891,11 +4917,11 @@ const skills = {
 				.set("ai", function (target) {
 					const { player, cards } = get.event();
 					let cardnum = cards.length,
-						att = get.attitude(player, target);
+						att = lib.jlsg.ai.aiAttitude(player, target);
 					if (att <= 0) {
 						return 0;
 					}
-					let result = Math.max(9 - target.countCards("he"), 1);
+					let result = lib.jlsg.ai.aiTargetScore(player, target, "support") + Math.max(0, 9 - target.countCards("he"));
 					if (target.hasJudge("lebu")) {
 						result -= 2;
 					}
@@ -4999,7 +5025,7 @@ const skills = {
 						return get.name(card) == "sha" && card.gaintag.filter(tag => tag.startsWith("jlsg_jiwux_")).length != 3;
 					},
 					ai(card) {
-						return get.player().getUseValue(card);
+						return lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) + get.player().getUseValue(card) * 0.3;
 					},
 				})
 				.forResult();
@@ -5362,7 +5388,7 @@ const skills = {
 						target: player,
 						position: "h",
 						ai(card) {
-							return -get.value(card);
+							return -lib.jlsg.ai.aiCardWeight(card, get.event().player, get.player());
 						},
 						forced: true,
 					});
@@ -5395,7 +5421,7 @@ const skills = {
 					if (maxh && player.hp == 2) {
 						return -2;
 					}
-					if (maxh && player.hp == 1 && !player.countCards("h", "tao")) {
+					if (maxh && (player.hp <= 1 || lib.jlsg.ai.aiNeedDefend(player)) && !player.countCards("h", "tao")) {
 						return -10;
 					}
 					if (maxh && cangain <= 1) {
@@ -5427,10 +5453,11 @@ const skills = {
 			order: 1,
 			result: {
 				player(player, target) {
-					return target.countCards("h") - player.countCards("h");
+					const jlsgAi = lib.jlsg.ai;
+					return jlsgAi.aiCardsValue(target.getCards("h"), player) - jlsgAi.aiCardsValue(player.getCards("h"), player);
 				},
 				target(player, target) {
-					return player.countCards("h") - target.countCards("h");
+					return lib.jlsg.ai.aiCardsValue(player.getCards("h"), target) - lib.jlsg.ai.aiCardsValue(target.getCards("h"), target);
 				},
 			},
 		},
@@ -5500,7 +5527,7 @@ const skills = {
 					}
 					const max = function () {
 						for (let i = 0; i < list.length; i++) {
-							if (list[i] > num) {
+							if (+list[i] > num) {
 								return true;
 							}
 						}
@@ -5525,7 +5552,7 @@ const skills = {
 					}
 					const max = function () {
 						for (let i = 0; i < list.length; i++) {
-							if (list[i] > num) {
+							if (+list[i] > num) {
 								return true;
 							}
 						}
@@ -5746,7 +5773,8 @@ const skills = {
 			return lib.suit.some(suit => !suits.includes(suit));
 		},
 		check(event, player) {
-			return true;
+			const jlsgAi = lib.jlsg.ai;
+			return get.attitude(player, event.player) < 0 && jlsgAi.aiCardsValue(event.player.getCards("h"), player) > 2;
 		},
 		async content(event, trigger, player) {
 			await player.showHandcards();
@@ -5814,17 +5842,12 @@ const skills = {
 		},
 		logTarget: "player",
 		check(event, player) {
-			const cards = player.getCards("h"),
-				att = get.attitude(player, event.player);
-			for (const card of cards) {
-				if (get.number(card) > 11 && get.value(cards) < 7) {
-					return att < 0;
-				}
+			const jlsgAi = lib.jlsg.ai;
+			if (get.attitude(player, event.player) >= 0 || jlsgAi.aiNeedDefend(player)) {
+				return false;
 			}
-			if (player.hasCards("h", "shan") && att < 0 && player.countCards("h") > 2) {
-				return true;
-			}
-			return false;
+			const win = jlsgAi.aiCompareWinRate(player, event.player);
+			return win >= 0.7 || (win >= 0.5 && player.getCards("h").some(card => get.value(card) < 3));
 		},
 		async content(event, trigger, player) {
 			const result = await player.chooseToCompare(trigger.player).forResult();
@@ -6061,7 +6084,7 @@ const skills = {
 			order: 4,
 			result: {
 				target(player, target) {
-					return Math.sign(get.damageEffect(target, player, player) * get.attitude(player, target));
+					return lib.jlsg.ai.aiTargetScore(player, target, "attack");
 				},
 			},
 		},
@@ -6189,8 +6212,8 @@ const skills = {
 					ai({ link }) {
 						const { player } = get.event();
 						const owner = get.owner(link);
-						const att = get.attitude(player, owner);
-						return get.value(link.cards, player) - att;
+						const att = lib.jlsg.ai.aiAttitude(player, owner);
+						return lib.jlsg.ai.aiCardWeight(link, owner, player) - att;
 					},
 					forced: true,
 				})
@@ -6238,7 +6261,7 @@ const skills = {
 			return lib.filter.cardDiscardable(card, player, event);
 		},
 		check(card) {
-			return 6 - get.value(card);
+			return lib.jlsg.ai.aiSelfDiscardScore(card, get.player());
 		},
 		complexCard: true,
 		filterTarget(card, player, target) {
@@ -6252,10 +6275,10 @@ const skills = {
 			expose: 0.2,
 			result: {
 				player(player) {
-					return -player.getHp() / 10;
+					return -player.getHp() / 10 - lib.jlsg.ai.aiCardsValue(player.getCards("he"), player) / 20;
 				},
 				target(player, target) {
-					return Math.sign(get.damageEffect(target, player, player) * get.attitude(player, target));
+					return lib.jlsg.ai.aiTargetScore(player, target, "attack");
 				},
 			},
 		},
@@ -6282,13 +6305,10 @@ const skills = {
 					return Math.sign(get.effect(player, { name: "losehp" }, player, player));
 				},
 				target(player, target) {
-					const ts = game.filterPlayer(function (cur) {
-						return cur.inRangeOf(player) && player.canUse({ name: "sha" }, cur, false) && get.effect(cur, { name: "sha" }, player, player) > 0;
-					});
-					if (ts.length <= 1 || player.hp <= 1) {
+					if (player.hp <= 1) {
 						return 0;
 					}
-					return get.effect(target, { name: "sha" }, player, target);
+					return lib.jlsg.ai.aiDamageScore(player, target, 1) > 0 ? lib.jlsg.ai.aiTargetScore(player, target, "attack") : 0;
 				},
 			},
 		},
@@ -6320,11 +6340,8 @@ const skills = {
 			order: 9,
 			expose: 0.2,
 			result: {
-				target(target) {
-					if (target.isDamaged()) {
-						return 2;
-					}
-					return 1;
+				target(player, target) {
+					return lib.jlsg.ai.aiTargetScore(player, target, "support") + (target.isDamaged() ? 1 : 0);
 				},
 			},
 		},
@@ -6669,7 +6686,14 @@ const skills = {
 			return event.player;
 		},
 		check(event, player) {
-			return true;
+			const jlsgAi = lib.jlsg.ai,
+				source = event.respondTo?.[0],
+				card = get.itemtype(event.respondTo?.[1]) == "card" ? event.respondTo[1] : event.respondTo?.[1]?.cards?.[0];
+			if (!card) {
+				return false;
+			}
+			const holder = event.player == player ? source : event.player;
+			return holder && jlsgAi.aiCardWeight(card, holder, player) > (jlsgAi.aiNeedDefend(player) ? 4 : 1);
 		},
 		async content(event, trigger, player) {
 			let cards = [];
@@ -6769,7 +6793,8 @@ const skills = {
 						return target.canAddJudge("shandian");
 					},
 					ai(target) {
-						return get.effect(target, { name: "shandian" }, get.player(), get.player());
+						const player = get.player();
+						return get.effect(target, { name: "shandian" }, player, player) + lib.jlsg.ai.aiTargetScore(player, target, "attack") * 0.2;
 					},
 				})
 				.forResult();
@@ -6836,17 +6861,12 @@ const skills = {
 		},
 		logTarget: "player",
 		check(event, player) {
-			const cards = player.getCards("h"),
-				att = get.attitude(player, event.player);
-			for (let i = 0; i < cards.length; i++) {
-				if (cards[i].number > 11 && get.value(cards[i]) < 7) {
-					return att < 0;
-				}
+			const jlsgAi = lib.jlsg.ai;
+			if (get.attitude(player, event.player) >= 0 || jlsgAi.aiNeedDefend(player)) {
+				return false;
 			}
-			if (att < 0 && player.countCards("h") > 2) {
-				return true;
-			}
-			return false;
+			const win = jlsgAi.aiCompareWinRate(player, event.player);
+			return win >= 0.7 || (win >= 0.5 && player.getCards("h").some(card => get.value(card) < 3));
 		},
 		async content(event, trigger, player) {
 			let result = await player.chooseToCompare(trigger.player).forResult();
@@ -6927,12 +6947,13 @@ const skills = {
 				.chooseBool(str)
 				.set("info", [damage, recover])
 				.set("ai", (event, player) => {
-					let v = 0,
+					const jlsgAi = lib.jlsg.ai,
 						[damage, recover] = get.event().info;
-					for (let p of damage) {
+					let v = 0;
+					for (const p of damage) {
 						v += get.attitude(player, p) > 0 ? -1 : 1;
 					}
-					for (let p of recover) {
+					for (const p of recover) {
 						v += get.attitude(player, p) > 0 ? 1 : -1;
 					}
 					return v >= 0;
@@ -6986,7 +7007,8 @@ const skills = {
 					prompt: get.prompt2(event.skill),
 					filterTarget: lib.filter.notMe,
 					ai(target) {
-						return get.attitude(get.player(), target);
+						const player = get.player();
+						return lib.jlsg.ai.aiTargetScore(player, target, "disrupt") + lib.jlsg.ai.aiCardsValue(target.getCards("hej"), player) * 0.15;
 					},
 				})
 				.forResult();
@@ -7047,7 +7069,7 @@ const skills = {
 		selectCard: 3,
 		filterCard: lib.filter.cardDiscardable,
 		check(card, event) {
-			return 8 - get.value(card);
+			return lib.jlsg.ai.aiSelfDiscardScore(card, get.player());
 		},
 		async content(event, trigger, player) {
 			await player.draw({ num: 1 });
@@ -7056,7 +7078,9 @@ const skills = {
 			}
 		},
 		ai: {
-			order: 1,
+			order(item, player) {
+				return lib.jlsg.ai.aiPhaseOrder(player || get.player(), "defend");
+			},
 			result: {
 				player(player) {
 					if (!player.isDamaged()) {
@@ -7168,9 +7192,6 @@ const skills = {
 						cardlength--;
 					}
 				}
-				if (event.getRand() < 0.5 && cardlength == thlength) {
-					cardlength--;
-				}
 				return cardlength < thlength;
 			} else {
 				if (_status.currentPhase == event.source) {
@@ -7214,18 +7235,24 @@ const skills = {
 					prompt: get.prompt2(event.skill, trigger.player),
 					controls: [...lib.suit.map(suit => `${suit}2`), "cancel2"],
 					ai(event, player) {
-						let rand = Math.ceil(event.getRand() * 10);
-						let suit = "heart2";
-						if ([1, 4].includes(rand)) {
-							suit = "diamond2";
-						} else if ([2, 5].includes(rand)) {
-							suit = "club2";
-						} else if (rand == 3) {
-							suit = "spade2";
-						} else {
-							suit = "heart2";
+						const target = get.event().target,
+							counts = { heart: 0, diamond: 0, club: 0, spade: 0 };
+						if (get.attitude(player, target) >= 0 || !target.countCards("he")) {
+							return "cancel2";
 						}
-						return suit;
+						for (const card of target.getCards("he")) {
+							const suit = get.suit(card, false);
+							if (suit in counts) {
+								counts[suit] += lib.jlsg.ai.aiCardWeight(card, target, player) / 4;
+							}
+						}
+						for (const card of get.discarded()) {
+							const suit = get.suit(card, false);
+							if (suit in counts) {
+								counts[suit] -= 0.2;
+							}
+						}
+						return Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0] + "2";
 					},
 				})
 				.forResult();
@@ -7278,11 +7305,11 @@ const skills = {
 							const cards = card?.cards || [card];
 							let eff = 0;
 							for (const current of currents) {
-								const suit = current.getStorage("jlsg_fushe", null);
-								if (!suit || !cards.some(cardx => get.suit(cardx, false) == suit)) {
+								const info = current.getStorage("jlsg_fushe", null);
+								if (!info || info.target !== player || !cards.some(cardx => get.suit(cardx, false) == info.suit)) {
 									continue;
 								}
-								eff += Math.sign(get.damageEffect(player, current, player)) / 10;
+								eff -= lib.jlsg.ai.aiDamageScore(current, player) / 10;
 							}
 							return [1, eff];
 						},
@@ -7292,10 +7319,7 @@ const skills = {
 		},
 		ai: {
 			threaten(player, target) {
-				if (target.inRangeOf(player)) {
-					return 2.5;
-				}
-				return 1.3;
+				return get.attitude(target, player) < 0 ? 2 : -1;
 			},
 		},
 	},
@@ -7449,8 +7473,8 @@ const skills = {
 							ai({ link }) {
 								const { player } = get.event();
 								const owner = get.owner(link);
-								const att = get.attitude(player, owner);
-								return get.value(link.cards, player) - att;
+								const att = lib.jlsg.ai.aiAttitude(player, owner);
+								return lib.jlsg.ai.aiCardWeight(link, owner, player) - att;
 							},
 						})
 						.forResult();
@@ -7480,7 +7504,8 @@ const skills = {
 				.chooseTarget({
 					prompt: get.prompt2(event.skill),
 					ai(target) {
-						return get.effect(target, { name: "draw" }, get.player(), get.player());
+						const player = get.player();
+						return player === target ? -10 : lib.jlsg.ai.aiTargetScore(player, target, "support");
 					},
 				})
 				.forResult();
@@ -7496,11 +7521,8 @@ const skills = {
 					target,
 					position: "hej",
 					ai({ link }) {
-						const position = get.position(link);
-						if (position == "h") {
-							return event.getRand(link.cardid);
-						}
-						return get.value(link) * (position == "e" ? -1 : 1) * get.sgnAttitude(get.event().player, get.event().target);
+						const evt = get.event();
+						return lib.jlsg.ai.aiCardWeight(link, evt.target, evt.player);
 					},
 					forced: true,
 				})
@@ -7784,10 +7806,11 @@ const skills = {
 		},
 		logTarget: "target",
 		check(event, player) {
-			if (get.attitude(player, event.target) <= 0) {
+			const jlsgAi = lib.jlsg.ai;
+			if (player.hp <= 1 || jlsgAi.aiNeedDefend(player) || !(player !== event.target && get.attitude(player, event.target) > 0)) {
 				return false;
 			}
-			return 2 * get.effect(event.target, { name: "draw" }, player, player) + get.effect(player, { name: "losehp" }, player, player) > 0;
+			return jlsgAi.aiSupportScore(player, event.target, "draw", 2) + get.effect(player, { name: "losehp" }, player, player) > 0;
 		},
 		async content(event, trigger, player) {
 			if (trigger.target.ai.shown > player.ai.shown) {
@@ -7848,11 +7871,12 @@ const skills = {
 		check(event, player) {
 			let effect = 0;
 			for (const p of game.filterPlayer()) {
+				const sign = lib.jlsg.ai.aiAttitude(player, p) < 0 ? 1 : -1;
 				if (p.isLinked()) {
-					effect += get.effect(p, { name: "shunshou" }, player, player);
+					effect += sign * get.effect(p, { name: "shunshou" }, player, player);
 				}
 				if (p.isTurnedOver()) {
-					effect += get.damageEffect(p, player, player);
+					effect += sign * get.damageEffect(p, player, player);
 				}
 			}
 			return effect > 0;
@@ -7978,7 +8002,8 @@ const skills = {
 					prompt: `###${get.translation(event.name)}：请选择一项###${get.skillInfoTranslation(event.name)}`,
 					controls: ["额外摸牌阶段", "额外出牌阶段"],
 					ai(event, player) {
-						return event.getRand() < 0.5 ? 0 : 1;
+						const hs = player.getCards("h");
+						return lib.jlsg.ai.aiScene(player) === "defend" || hs.filter(card => player.getUseValue(card) > 0).length < 2 ? 0 : 1;
 					},
 				})
 				.forResult();
@@ -8049,9 +8074,11 @@ const skills = {
 				.chooseTarget({
 					prompt: get.prompt2(event.skill),
 					ai(target) {
-						return get.effect(target, { name: "draw" }, get.player(), get.player());
+						const player = get.player();
+						return lib.jlsg.ai.aiTargetScore(player, target, "support") + target.countCards("hej") * 0.1;
 					},
 				})
+				.set("suit", suit)
 				.forResult();
 		},
 		async content(event, trigger, player) {
@@ -8067,7 +8094,14 @@ const skills = {
 					prompt: `请选择${get.translation(target)}获得牌的区域`,
 					controls: ["牌堆", "弃牌堆", "角色"],
 					ai(event, player) {
-						return Math.floor(event.getRand() * 3);
+						const suit = get.event().suit;
+						const controls = get.event().controls;
+						const discardCount = Array.from(ui.discardPile.childNodes).filter(c => get.suit(c, false) == suit).length;
+						const foeCards = game.filterPlayer(c => get.attitude(player, c) < 0).reduce((sum, c) => sum + c.countCards("he", { suit }), 0);
+						if (discardCount > 0 && controls.includes("弃牌堆")) {
+							return controls.indexOf("弃牌堆");
+						}
+						return controls.indexOf(foeCards > 0 ? "角色" : "牌堆");
 					},
 				})
 				.forResult();
@@ -8107,7 +8141,7 @@ const skills = {
 					.chooseTarget({
 						prompt: get.prompt2(event.name),
 						ai(target) {
-							return get.effect(target, { name: "draw" }, get.player(), get.player());
+							return lib.jlsg.ai.aiTargetScore(get.player(), target, "support");
 						},
 					})
 					.forResult();
@@ -8172,7 +8206,7 @@ const skills = {
 			},
 			result: {
 				target(player, target) {
-					return Math.sign(get.effect(target, { name: "draw" }, player, player));
+					return lib.jlsg.ai.aiTargetScore(player, target, "attack") + get.damageEffect(target, player, player) * 0.5;
 				},
 				player: 1,
 			},
@@ -8241,7 +8275,7 @@ const skills = {
 				.chooseButton({
 					createDialog: [`${get.translation(event.name)}：是否替换武将牌？`, [list, "character"]],
 					ai(button) {
-						return get.rank(button.link);
+						return get.rank(button.link) + lib.jlsg.ai.aiSkillValue(button.link, get.player());
 					},
 				})
 				.forResult();
@@ -8266,7 +8300,10 @@ const skills = {
 				}
 			},
 			result: {
-				player: 1,
+				player(player, target) {
+					const evt = get.event();
+					return lib.jlsg.ai.aiSaveScore(player, target || evt.dying, evt.source);
+				},
 			},
 		},
 	},
@@ -8455,17 +8492,14 @@ const skills = {
 		audio: "ext:极略/audio/skill:2",
 		trigger: { player: "damageBegin2" },
 		check(event, player) {
-			const damage = get.damageEffect(player, event.source ? event.source : player, player, event.nature),
+			const jlsgAi = lib.jlsg.ai,
+				damage = get.damageEffect(player, event.source ? event.source : player, player, event.nature),
 				draw = get.effect(player, { name: "draw" }, player, player);
 			if (damage < 0) {
 				const num = player.countCards("h");
-				if ((draw > 0 && num + 1 == player.getHp()) || num - 1 == player.getHp()) {
-					return true;
-				}
-			} else if (draw > 0) {
-				return true;
+				return (draw > 0 && num + 1 == player.getHp()) || num - 1 == player.getHp();
 			}
-			return false;
+			return draw > 0 && !jlsgAi.aiNeedDefend(player);
 		},
 		async content(event, trigger, player) {
 			let result;
@@ -8543,7 +8577,7 @@ const skills = {
 							position: "he",
 							ai(card) {
 								const { player, att } = get.event();
-								let value = -get.value(card);
+								let value = -lib.jlsg.ai.aiSelfDiscardScore(card, get.owner(card) || player) + 5;
 								if (att > 0) {
 									value += 8;
 								}
@@ -8621,8 +8655,9 @@ const skills = {
 				.chooseTarget({
 					prompt: get.prompt2(event.skill),
 					ai(target) {
-						const { player, gianEff } = get.event();
-						let eff = get.effect(target, { name: "draw" }, player, player);
+						const { player, gianEff } = get.event(),
+							jlsgAi = lib.jlsg.ai;
+						let eff = jlsgAi.aiTargetScore(player, target, "support") + jlsgAi.aiSupportScore(player, target, "draw");
 						if (!player.hasStorage("jlsg_yinyuan", target)) {
 							eff += gianEff;
 						}
@@ -8667,7 +8702,7 @@ const skills = {
 					prompt: get.prompt(event.skill, trigger.player),
 					prompt2: `弃置一张牌，令${get.translation(trigger.card)}无效`,
 					ai(card) {
-						return get.event().goon / 1.4 - get.value(card);
+						return get.event().goon / 1.4 + lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) - 5;
 					},
 					chooseonly: true,
 					goon: (function () {
@@ -8809,7 +8844,7 @@ const skills = {
 			if (cards.length != 0 && cards[0].number > get.number(card, player)) {
 				return -1;
 			}
-			return get.number(card, player) - get.value(card) + 1;
+			return get.number(card, player) + lib.jlsg.ai.aiSelfDiscardScore(card, player) - 6;
 		},
 		discard: false,
 		lose: false,
@@ -8833,7 +8868,8 @@ const skills = {
 					})
 					.set("ai", ({ link: [_, __, name, nature] }) => {
 						const card = get.autoViewAs({ name, nature }, []);
-						return get.player().getUseValue(card, false, false);
+						const player = get.player();
+						return get.attitude(player, get.event().target) < 0 ? -player.getUseValue(card, false, false) : player.getUseValue(card, false, false);
 					})
 					.forResult();
 				if (result?.bool) {
@@ -9076,7 +9112,7 @@ const skills = {
 			const chooseCard = await player
 				.chooseCard("鱼忧：选择一张牌保留", true)
 				.set("filterCard", (card, player) => get.event().cardx?.includes(card))
-				.set("ai", card => get.useful(card, get.player()))
+				.set("ai", card => get.value(card, get.player()))
 				.set("cardx", cards)
 				.forResult();
 			if (chooseCard.bool) {
@@ -9091,7 +9127,7 @@ const skills = {
 				.set("filterTarget", (_, player, target) => target.hasSex("male"))
 				.set("ai", target => {
 					const player = get.player();
-					return get.effect(target, { name: "losehp" }, player, player) + get.effect(target, { name: "guohe_copy2" }, player, player);
+					return lib.jlsg.ai.aiTargetScore(player, target, "attack") + lib.jlsg.ai.aiCardsValue(target.getCards("he"), player) * 0.2;
 				})
 				.forResult();
 			if (!chooseTarget.bool || !chooseTarget.targets) {
@@ -9224,7 +9260,7 @@ const skills = {
 			list = choiceList.filter((v, i) => storage[i]);
 			const result2 = await player
 				.chooseControlList(list, true)
-				.set("ai", () => get.event().choice || Math.floor(get.event().getRand() * get.event().controls.length + 1))
+				.set("ai", () => get.event().choice ?? 0)
 				.set(
 					"choice",
 					(function () {
@@ -9293,7 +9329,7 @@ const skills = {
 					filterTarget: lib.filter.notMe,
 					ai(target) {
 						const player = get.player();
-						let eff = 0;
+						let eff = lib.jlsg.ai.aiTargetScore(player, target, target.isTurnedOver() ? "support" : "disrupt");
 						if (get.attitude(player, target) > 0) {
 							eff += 2;
 							if (target.isTurnedOver() && !target.hasSkillTag("noturn")) {
@@ -9407,16 +9443,15 @@ const skills = {
 			order: 4,
 			result: {
 				target(player, target) {
-					let cnt = target.countMark("jlsg_yanzhu");
-					switch (cnt) {
-						case 0:
-							return 0.8 + 0.4 * Math.random();
-						case 1:
-							return -1.2 + 0.4 * Math.random();
-						case 2:
-							return -2.2 + 0.4 * Math.random();
+					const cnt = target.countMark("jlsg_yanzhu"),
+						jlsgAi = lib.jlsg.ai;
+					if (cnt >= 3) {
+						return jlsgAi.aiDamageScore(player, target, 2) + jlsgAi.aiTargetScore(player, target, "attack") * 0.2;
 					}
-					return 0;
+					if (cnt == 0) {
+						return jlsgAi.aiSupportScore(player, target, "draw") + jlsgAi.aiTargetScore(player, target, "support") * 0.2;
+					}
+					return -1.2 * cnt;
 				},
 			},
 		},
@@ -9634,7 +9669,7 @@ const skills = {
 					}
 					if (att < 0) {
 						if (card.number == 13) {
-							return 114514;
+							return 20 - get.value(card) / 10;
 						}
 						if (target.countCards("h") >= card.number * 10) {
 							return 13 - card.number;
@@ -9752,7 +9787,7 @@ const skills = {
 				.set("ai", target => {
 					const player = get.player(),
 						trigger = get.event()._triggerEvent;
-					return get.effect(target, trigger.card, trigger.player, player) > 0;
+					return get.effect(target, trigger.card, trigger.player, player) + lib.jlsg.ai.aiTargetScore(player, target, "attack") * 0.1;
 				})
 				.forResult();
 			if (!result?.bool || !result?.targets?.length) {
@@ -9877,10 +9912,7 @@ const skills = {
 					forced: true,
 					ai(card) {
 						const suit = get.suit(card);
-						if (get.event().suits.includes(suit)) {
-							return 4 - get.value(card);
-						}
-						return 8 - get.value(card);
+						return lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) + (get.event().suits.includes(suit) ? 0 : 4);
 					},
 					suits: [...new Set(player.getExpansions(event.name).map(card => get.suit(card)))],
 				})
@@ -10007,7 +10039,8 @@ const skills = {
 						return target.hasCards("he");
 					},
 					ai(target) {
-						return -get.attitude(get.player(), target) * target.countCards("he");
+						const player = get.player();
+						return lib.jlsg.ai.aiTargetScore(player, target, "disrupt") + lib.jlsg.ai.aiCardsValue(target.getCards("he"), player) * 0.15;
 					},
 				})
 				.forResult();
@@ -10019,7 +10052,16 @@ const skills = {
 			} else {
 				player.addTempSkill("jlsg_caijian_used", ["phaseUseAfter", "phaseBeginStart", "phaseAfter"]);
 			}
-			const result = await player.choosePlayerCard({ target: event.target, position: "he", forced: true }).forResult();
+			const result = await player
+				.choosePlayerCard({
+					target: event.target,
+					position: "he",
+					forced: true,
+					ai({ link }) {
+						return lib.jlsg.ai.aiCardWeight(link, get.event().target, get.player());
+					},
+				})
+				.forResult();
 			if (!result?.bool || !result.cards?.length) {
 				return;
 			}
@@ -10134,7 +10176,8 @@ const skills = {
 				.chooseTarget(`###安国：是否少摸一张牌并选择一名角色，令其随机使用一张装备牌？###此牌为:武器牌，其摸X张牌（X为此武器牌的攻击范围）；防具或宝物牌，其回复1点体力；坐骑牌,重复此流程。`)
 				.set("ai", target => {
 					if (get.cardPile(card => get.type(card) == "equip")) {
-						return get.attitude(get.player(), target);
+						const player = get.player();
+						return lib.jlsg.ai.aiTargetScore(player, target, "equip") + lib.jlsg.ai.aiSupportScore(player, target, "recover") * 0.5;
 					} else {
 						return 0;
 					}
@@ -10250,7 +10293,10 @@ const skills = {
 		ai: {
 			order: 8,
 			result: {
-				target: -1,
+				target(player, target) {
+					const jlsgAi = lib.jlsg.ai;
+					return player.countMark("jlsg_quanxiang") < 3 && jlsgAi.aiCompareWinRate(player, target) >= 0.7 ? jlsgAi.aiDamageScore(player, target, 1) : -1;
+				},
 			},
 		},
 	},
@@ -10355,12 +10401,14 @@ const skills = {
 					.set("ai", function (card, cards) {
 						let player = get.player();
 						let target = get.event().target;
-						let num = -get.attitude(player, player) * get.value(card, player) + get.attitude(player, target) * get.value(card, target);
-						if (get.color(card, player) == "black") {
-							num -= 15;
-						}
-						if (get.color(card, player) == "red" && player.isDamaged()) {
-							num += 15;
+						const jlsgAi = lib.jlsg.ai,
+							att = jlsgAi.aiAttitude(player, target),
+							color = get.color(card, player);
+						let num = -3 * get.value(card, player) + att * get.value(card, target);
+						if (color == "black") {
+							num += att * jlsgAi.aiDamageScore(player, target);
+						} else if (color == "red") {
+							num += att * jlsgAi.aiSupportScore(player, target, "recover", 1);
 						}
 						return num;
 					})
@@ -10375,11 +10423,8 @@ const skills = {
 				const result = await player
 					.chooseBool(`是否令${get.translation(target)}${color == "red" ? "回复" : "失去"}1点体力？`)
 					.set("ai", (event, player) => {
-						if (get.event().color == "red") {
-							return get.recoverEffect(target, player, player) > 0;
-						} else {
-							return get.effect(target, { name: "losehp" }, player, player) > 0;
-						}
+						const jlsgAi = lib.jlsg.ai;
+						return get.event().color == "red" ? jlsgAi.aiSupportScore(player, target, "recover") > 0 : jlsgAi.aiDamageScore(player, target) > 0;
 					})
 					.set("color", color)
 					.forResult();
@@ -10410,8 +10455,8 @@ const skills = {
 					ai(target) {
 						const { player } = get.event();
 						const storage = player.getStorage("jlsg_daiyan", new Map()),
-							att = get.attitude(player, target);
-						return att * (target.getHp() - (storage.get(target) || 0));
+							jlsgAi = lib.jlsg.ai;
+						return jlsgAi.aiTargetScore(player, target, "support") + jlsgAi.aiSupportScore(player, target, "recover", Math.max(0, target.getHp() - (storage.get(target) || 0))) * 0.5;
 					},
 				})
 				.forResult();
@@ -10554,7 +10599,8 @@ const skills = {
 					prompt: `${get.prompt(event.skill)}（X为你的体力值）`,
 					list,
 					ai(event, player) {
-						return event.getRand() < 0.5 ? 0 : 1;
+						const jlsgAi = lib.jlsg.ai;
+						return jlsgAi.aiNeedDefend(player) ? 1 : 0;
 					},
 				})
 				.forResult();
@@ -10656,7 +10702,8 @@ const skills = {
 			event.result = await player
 				.chooseBool(`###绝勇：是否将体力上限调整至${player.countCards("h")}？###然后将体力回复至体力上限。`)
 				.set("ai", (event, player) => {
-					return player.countCards("h") - player.maxHp > 1;
+					const num = player.countCards("h");
+					return num - player.maxHp > 1 || (player.hp <= 1 && num >= player.maxHp);
 				})
 				.forResult();
 		},
@@ -10742,15 +10789,15 @@ const skills = {
 			return event.player != player;
 		},
 		check(event, player) {
-			const ai = lib.jlsg.ai,
+			const jlsgAi = lib.jlsg.ai,
 				foe = event.player,
 				dmg = player.getDamagedHp();
-			if (!player.isDamaged() || ai.aiAttitude(player, foe) >= 0) {
+			if (!player.isDamaged() || jlsgAi.aiAttitude(player, foe) >= 0) {
 				return false;
 			}
 			const sha = get.autoViewAs({ name: "sha" }, []),
 				lethal = foe.canUse(sha, player, false, false) && player.hp <= 1;
-			return dmg >= 2 || (dmg >= 1 && !lethal && (ai.aiNeedDefend(player) || foe.countCards("h") > player.countCards("h")));
+			return dmg >= 2 || (dmg >= 1 && !lethal && (jlsgAi.aiNeedDefend(player) || foe.countCards("h") > player.countCards("h")));
 		},
 		logTarget: "player",
 		async content(event, trigger, player) {
@@ -10803,6 +10850,11 @@ const skills = {
 							prompt: `${get.translation(event.name)}：请选择一名其他角色`,
 							prompt2: `令其${map[key]}`,
 							filterTarget: lib.filter.notMe,
+							ai(target) {
+								const { key, player } = get.event(),
+									jlsgAi = lib.jlsg.ai;
+								return key == "draw" ? jlsgAi.aiTargetScore(player, target, "support") : jlsgAi.aiTargetScore(player, target, "attack");
+							},
 							forced: true,
 						})
 						.forResult();
@@ -10917,7 +10969,7 @@ const skills = {
 			event.result = await player
 				.chooseToDiscard(prompt, "he", 2, card => ui.selected.cards.every(cardx => get.suit(cardx) != get.suit(card)))
 				.set("complexCard", true)
-				.set("ai", c => 4 * get.event().cnt - get.value(c))
+				.set("ai", c => get.event().cnt * 4 + lib.jlsg.ai.aiSelfDiscardScore(c, get.player()) - 5)
 				.set("logSkill", [event.name, trigger.source])
 				.set("chooseonly", true)
 				.set("cnt", cnt)
@@ -10928,7 +10980,7 @@ const skills = {
 			const result = await player
 				.chooseControl("伤害+1", "伤害-1")
 				.set("ai", () => get.event().choice)
-				.set("choice", get.attitude(player, trigger.player) > get.attitude(player, trigger.source) ? 1 : 0)
+				.set("choice", lib.jlsg.ai.aiDamageScore(player, trigger.player, trigger.num) > lib.jlsg.ai.aiDamageScore(player, trigger.source, trigger.num) ? 1 : 0)
 				.set("prompt", "撷翠")
 				.set("prompt2", "请选择一项")
 				.forResult();
@@ -10998,10 +11050,10 @@ const skills = {
 						const player = get.player(),
 							target = get.event().target,
 							val = get.buttonValue(button);
-						if (get.attitude(player, target) > 0) {
+						if (player !== target && get.attitude(player, target) > 0) {
 							return 1.6 / get.event().selectButton[0] - val;
 						}
-						return val;
+						return lib.jlsg.ai.aiCardWeight(button.link, target, player);
 					})
 					.set("filterOk", function () {
 						const player = get.player();
@@ -11036,7 +11088,8 @@ const skills = {
 				let result = await player
 					.chooseControl(choiceList)
 					.set("prompt", `###请选择一项###${get.translation(trigger.player)}要使用的牌`)
-					.set("ai", (event, player) => event.cost_data?.choice ?? 0)
+					.set("ai", (event, player) => Math.max(0, get.event().choiceList.indexOf(event.choice)))
+					.set("choiceList", choiceList)
 					.forResult();
 				event.cardName = result.control;
 			}
@@ -11061,7 +11114,8 @@ const skills = {
 			return event.player.countCards("he");
 		},
 		check(event, player) {
-			return get.attitude(player, event.player) <= 0;
+			const jlsgAi = lib.jlsg.ai;
+			return get.attitude(player, event.player) < 0 && (jlsgAi.aiSideCount(player).foe >= 2 || !jlsgAi.aiNeedDefend(player));
 		},
 		logTarget: "player",
 		async content(event, trigger, player) {
@@ -11116,7 +11170,7 @@ const skills = {
 			return player == target;
 		},
 		check(card) {
-			return get.number(card) - 4;
+			return get.number(card) - 4 + lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) - 5;
 		},
 		async precontent(event, _, player) {
 			player
@@ -11295,7 +11349,7 @@ const skills = {
 				position: "h",
 				filterCard: lib.filter.all,
 				check(card) {
-					return 12 - get.value(card);
+					return lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) + 2;
 				},
 				selectTarget: [1, Infinity],
 				filterTarget(card, player, target) {
@@ -11345,7 +11399,8 @@ const skills = {
 				.chooseButton({
 					createDialog: ["矫诏", [list, "vcard"]],
 					ai(button) {
-						return button.link[2] === get.event().choice[0] && (button.link[3] || true) === (get.event().choice[1] || true);
+						const choice = get.event().choice;
+						return choice && button.link[2] === choice[0] && (button.link[3] || true) === (choice[1] || true);
 					},
 					choice: (function () {
 						let choice,
@@ -11452,7 +11507,7 @@ const skills = {
 			}
 			return false;
 		},
-		check: card => 10 - get.value(card),
+		check: card => lib.jlsg.ai.aiSelfDiscardScore(card, get.player()),
 		ai: {
 			respondSha: true,
 			respondShan: true,
@@ -11582,7 +11637,7 @@ const skills = {
 		filterCard: lib.filter.cardDiscardable,
 		check(card) {
 			const num = get.player().isTurnedOver() ? 3 : 0;
-			return 6 + num - get.value(card);
+			return 6 + num + lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) - 5;
 		},
 		filterTarget(card, player, target) {
 			return player != target && !player.getStorage("jlsg_pindi_target").includes(target);
@@ -11644,11 +11699,8 @@ const skills = {
 			order: 8,
 			result: {
 				target(player, target) {
-					const att = get.attitude(player, target);
-					if (att <= 0 && target.countCards("he") < 3) {
-						return 0;
-					}
-					return get.sgn(att);
+					const jlsgAi = lib.jlsg.ai;
+					return jlsgAi.aiAttitude(player, target) > 0 ? jlsgAi.aiTargetScore(player, target, "support") : jlsgAi.aiTargetScore(player, target, "disrupt") + (target.countCards("he") >= 3 ? 1 : 0);
 				},
 			},
 		},
@@ -11756,7 +11808,7 @@ const skills = {
 						prompt2: `令${get.translation(event.targets[0])}与${get.translation(event.targets[1])}交换一个区域内的所有牌`,
 						controls: ["手牌区", "装备区"],
 						ai(event, player) {
-							return get.event().choice;
+							return get.event().choice ?? 0;
 						},
 						choice,
 					})
@@ -11776,7 +11828,7 @@ const skills = {
 				player.addExpose(0.2);
 			}
 			if (event.diff != 0 && player.hasDiscardableCards(player, "he")) {
-				await player.chooseToDiscard({ position: "he", selectCard: event.diff, forced: true });
+				await player.chooseToDiscard({ position: "he", selectCard: event.diff, forced: true, ai: card => lib.jlsg.ai.aiSelfDiscardScore(card, player) });
 			}
 		},
 	},
@@ -11804,7 +11856,7 @@ const skills = {
 			const next = player
 				.chooseTarget(2, get.prompt2("jlsg_diancai"))
 				.set("filterTarget", (_, player, target) => get.event().list[target.playerid] > 0)
-				.set("ai", target => get.event().choice.includes(target))
+				.set("ai", target => (get.event().choice.includes(target) ? 1 : 0))
 				.set(
 					"choice",
 					(function () {
@@ -11861,15 +11913,11 @@ const skills = {
 		trigger: { global: "phaseUseBegin" },
 		logTarget: "player",
 		check(event, player) {
+			const jlsgAi = lib.jlsg.ai;
 			if (event.player == player) {
-				return true;
+				return !jlsgAi.aiNeedDefend(player);
 			}
-			let chance = 0.5;
-			chance += Math.sign(get.attitude(player, event.player)) * -0.25;
-			if (get.attitude(player, event.player) > 0 == event.player.hp > 1) {
-				chance += 0.2;
-			}
-			return chance > 0.5;
+			return get.attitude(player, event.player) < 0 && (jlsgAi.aiNeedDefend(player) || event.player.hp <= 2);
 		},
 		async content(event, trigger, player) {
 			const target = trigger.player;
@@ -11972,13 +12020,13 @@ const skills = {
 							if (att > 0) {
 								return 0;
 							}
-							let val2 = get.value(card);
+							let val2 = lib.jlsg.ai.aiSelfDiscardScore(card, player) - 5;
 							if (type === type2) {
 								val2 -= val;
 							} else {
 								val2 -= damage;
 							}
-							return -val2;
+							return val2;
 						},
 						att: get.attitude(player, target),
 						type,
@@ -12118,7 +12166,7 @@ const skills = {
 		},
 		check(event, player) {
 			if (player.getHistory("useCard").length <= player.getAttackRange()) {
-				return true;
+				return lib.jlsg.ai.aiSideCount(player).foe > 0;
 			}
 			return (
 				game.countPlayer(current => {
@@ -12482,14 +12530,16 @@ const skills = {
 				if (!recordSkills.length) {
 					return 0;
 				} else {
-					for (let skill of recordSkills) {
-						const info = get.info(skill);
-						if (!info || (info && info.ai && info.ai.neg)) {
-							if (game.hasPlayer(c => get.attitude(player, c) < 0)) {
+					for (const entry of recordSkills) {
+						for (const skill of entry[1] || []) {
+							const info = get.info(skill);
+							if (!info || (info && info.ai && info.ai.neg)) {
+								if (game.hasPlayer(c => get.attitude(player, c) < 0)) {
+									return 12;
+								}
+							} else {
 								return 12;
 							}
-						} else {
-							return 12;
 						}
 					}
 				}
@@ -12539,8 +12589,8 @@ const skills = {
 		},
 		check(event, player) {
 			const target = event.name == "damage" ? event.source : event.player,
-				ai = lib.jlsg.ai;
-			return ai.aiAttitude(player, target) < 0 || (player.countCards("h") <= 1 && ai.aiNeedDefend(player));
+				jlsgAi = lib.jlsg.ai;
+			return jlsgAi.aiAttitude(player, target) < 0 || (player.countCards("h") <= 1 && jlsgAi.aiNeedDefend(player));
 		},
 		async content(event, trigger, player) {
 			let target = trigger.player;
@@ -12757,14 +12807,15 @@ const skills = {
 			return event.card.name == "sha" || get.type(event.card) == "trick";
 		},
 		check(event, player) {
+			const jlsgAi = lib.jlsg.ai;
 			let target = event.target;
 			if (event.target == player) {
 				target = event.player;
 			}
-			if (target.countCards("he") == 0) {
-				return true;
+			if (get.attitude(player, target) >= 0) {
+				return false;
 			}
-			return get.attitude(player, target) <= 1;
+			return target.countCards("he") < 3 && !target.isDamaged();
 		},
 		logTarget(event, player) {
 			if (event.name == "useCardToPlayered") {
@@ -12834,17 +12885,15 @@ const skills = {
 			event.result = await player
 				.chooseTarget(get.prompt2(event.skill), (_, player, target) => player != target && target.countCards("h"))
 				.set("ai", target => {
-					if (get.attitude(get.player(), target) > 0) {
-						return 0;
-					}
-					return target.countCards("h") + 2 * (get.event().getRand(target.playerid) + 0.1);
+					const player = get.player();
+					return lib.jlsg.ai.aiTargetScore(player, target, "disrupt") + lib.jlsg.ai.aiCardsValue(target.getCards("h"), player) * 0.3;
 				})
 				.forResult();
 		},
 		async content(event, trigger, player) {
 			const [target] = event.targets;
 			await player.viewHandcards(target);
-			const result = await player.choosePlayerCard(target, "h", true, "visible", ({ link }) => get.value(link, get.event().target)).forResult();
+			const result = await player.choosePlayerCard(target, "h", true, "visible", ({ link }) => lib.jlsg.ai.aiCardWeight(link, target, get.player())).forResult();
 			if (!result?.bool || !result.links?.length) {
 				return;
 			}
@@ -12937,7 +12986,7 @@ const skills = {
 			return false;
 		},
 		check(event, player) {
-			return get.attitude(player, event.player) < 0;
+			return get.attitude(player, event.player) < 0 && player.hp > 1 && !lib.jlsg.ai.aiNeedDefend(player);
 		},
 		async content(event, trigger, player) {
 			player.addTempSkill("jlsg_fengyin_" + trigger.card.name);
@@ -13096,7 +13145,7 @@ const skills = {
 					return get.color(card) == "black";
 				},
 				check(card) {
-					return 1 / Math.max(0.1, get.value(card));
+					return lib.jlsg.ai.aiSelfDiscardScore(card, get.player());
 				},
 				ignoreMod: true,
 				popname: true,
@@ -13206,8 +13255,8 @@ const skills = {
 				.set("ai", (target, targets) => {
 					const player = get.player();
 					const bool = player.hasSkill("spshicai") || player.hasSkill("yjshicai") || _status.pileTop?.isKnownBy(player);
-					const bool2 = bool ? get.suit(_status.pileTop, player) != "spade" : Math.random() > 0.3;
-					const bool3 = bool ? get.suit(_status.pileTop, player) == "spade" : Math.random() > 0.7;
+					const bool2 = bool ? get.suit(_status.pileTop, player) != "spade" : player.countCards("h", { suit: "spade" }) > 1;
+					const bool3 = bool ? get.suit(_status.pileTop, player) == "spade" : player.countCards("h", { suit: "heart" }) > 1;
 					if (get.attitude(player, target) > 0) {
 						if (!target.hasSkill("jlsg_tiandao")) {
 							return 1.5;
@@ -13678,11 +13727,11 @@ const skills = {
 			event.result = await player
 				.chooseCard(prompt, [1, max])
 				.set("ai", card => {
-					let value = get.value(card) / get.event().dmgCnt;
+					const cnt = Math.max(1, get.event().dmgCnt);
 					if (!ui.selected.cards.length) {
-						return 7 - get.value(card);
+						return lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) + 2;
 					}
-					return 4 - value;
+					return lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) / cnt;
 				})
 				.set("dmgCnt", trigger.num)
 				.forResult();
@@ -13696,11 +13745,11 @@ const skills = {
 					.set("dialog", [`###贿生###选择${get.cnNumber(event.cards.length)}张牌弃置，否则获得${get.translation(player)}的一张手牌并防止此伤害`, event.cards])
 					.set("ai", card => {
 						let target = get.event().target;
-						if (get.attitude(get.player(), target) >= 0) {
+						if (lib.jlsg.ai.aiAttitude(get.player(), target) >= 0) {
 							return 0;
 						}
 						let cnt = get.event().selectCard[0];
-						let value = 8 - cnt * 1.5 - get.value(card);
+						let value = 8 - cnt * 1.5 + lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) - 5;
 						if (cnt > 1 && cnt == target.countCards("h")) {
 							value -= cnt / 2;
 						}
@@ -13717,7 +13766,7 @@ const skills = {
 			}
 			let result = await target
 				.chooseCardButton(event.cards, true, `获得的${get.translation(player)}一张牌`)
-				.set("ai", card => get.value(card))
+				.set("ai", card => lib.jlsg.ai.aiCardWeight(card, get.player(), get.player()))
 				.forResult();
 			if (result.links) {
 				await target.gain(player, result.links, "giveAuto");
@@ -13806,7 +13855,7 @@ const skills = {
 				})
 				.set("prompt", get.prompt(event.name.slice(0, -5)))
 				.set("prompt2", cardname == "sha" ? "对一名角色造成1点伤害" : "令一名角色回复1点体力")
-				.set("ai", target => get[get.event().cardname == "sha" ? "damageEffect" : "recoverEffect"](target, get.player(), get.player()))
+				.set("ai", target => lib.jlsg.ai.aiTargetScore(get.player(), target, get.event().cardname == "sha" ? "attack" : "support"))
 				.set("record", record)
 				.set("cardname", cardname)
 				.forResult();
@@ -13865,14 +13914,17 @@ const skills = {
 					if (!isReverse) {
 						return false;
 					}
+					break;
 				case 1:
 					if (trigger.player != player) {
 						return false;
 					}
+					break;
 				case 2:
 					if (!["draw", "discard"].includes(trigger.name)) {
 						return false;
 					}
+					break;
 			}
 			let action = trigger.name;
 			if (isReverse) {
@@ -14160,7 +14212,7 @@ const skills = {
 				.chooseButton([get.prompt("jlsg_qinguo"), [vcards, "vcard"]])
 				.set("ai", ({ link: [_, __, name, nature] }) => {
 					const vcard = get.autoViewAs({ name, nature, isCard: true }, []);
-					return player.getUseValue(vcard, false, false);
+					return get.player().getUseValue(vcard, false, false);
 				})
 				.forResult();
 			if (!result.bool) {
@@ -14489,11 +14541,8 @@ const skills = {
 						.set("ai", (event, player) => {
 							const target = get.event().target,
 								{ color } = get.event();
-							if (get.attitude(player, target) > 1) {
-								return color == "red";
-							} else {
-								return color == "black";
-							}
+							const jlsgAi = lib.jlsg.ai;
+							return player !== target && get.attitude(player, target) > 0 ? color == "red" : color == "black";
 						})
 						.forResult();
 					event.result = {
@@ -15257,12 +15306,9 @@ const skills = {
 						.chooseTarget(`###${get.prompt("jlsg_qianchong")}###令一名角色回复2点体力或摸其体力上限张牌`)
 						.set("ai", target => {
 							let player = get.player();
-							let eff = get.recoverEffect(target, player, player);
-							if (target.getDamagedHp() >= 2) {
-								eff += 0.58 * eff;
-							}
-							let eff2 = get.attitude(player, target) * target.maxHp;
-							return Math.max(eff, eff2);
+							const jlsgAi = lib.jlsg.ai;
+							let eff = jlsgAi.aiSupportScore(player, target, "recover", 2) + jlsgAi.aiSupportScore(player, target, "draw", target.maxHp) * 0.6;
+							return jlsgAi.aiTargetScore(player, target, "support") + eff;
 						})
 						.forResult();
 					if (!result.bool) {
@@ -15321,9 +15367,8 @@ const skills = {
 						.chooseTarget(`###${get.prompt("jlsg_qianchong")}###令一名角色失去2点体力或弃置其体力上限张牌`)
 						.set("ai", target => {
 							let player = get.player();
-							let eff = 1.4 * get.effect(target, { name: "losehp" }, target, target) * (get.attitude(player, target) - 1);
-							let eff2 = (get.attitude(player, target) - 1) * -Math.min(target.countCards("he"), target.maxHp);
-							return Math.max(eff, eff2);
+							const jlsgAi = lib.jlsg.ai;
+							return jlsgAi.aiDamageScore(player, target, 2) + jlsgAi.aiCardsValue(target.getCards("he"), player) * 0.1 + jlsgAi.aiTargetScore(player, target, "attack") * 0.2;
 						})
 						.forResult();
 					if (!result.bool) {
@@ -15958,7 +16003,7 @@ const skills = {
 						if (small) {
 							return Math.min(...total.map(c => get.number(c))) == get.number(card);
 						}
-						return Math.max(...total.map(c => get.number(c))) == get.number(card);
+						return Math.max(...total.map(c => get.number(c))) == get.number(card) && get.value(card) < 5;
 					})
 					.set("hs", hs.length <= 1 ? [] : hs);
 			}
@@ -16365,7 +16410,7 @@ const skills = {
 		},
 		check(event, player) {
 			if (player.isDamaged()) {
-				return get.recoverEffect(player, player, player);
+				return !lib.jlsg.ai.aiNeedDefend(player) && get.recoverEffect(player, player, player) > 0;
 			}
 			if (event.player == player) {
 				return player.countCards("h", card => player.hasValueTarget(card)) < 3;
@@ -16518,7 +16563,7 @@ const skills = {
 			event.result = await player
 				.chooseBool()
 				.set("dialog", dialog)
-				.set("ai", () => true)
+				.set("ai", (event, player) => !lib.jlsg.ai.aiNeedDefend(player))
 				.forResult();
 		},
 		async content(event, trigger, player) {
@@ -16591,7 +16636,12 @@ const skills = {
 			return event.player;
 		},
 		check(event, player) {
-			return true;
+			const jlsgAi = lib.jlsg.ai,
+				target = event.player;
+			if (get.attitude(player, target) >= 0) {
+				return true;
+			}
+			return !jlsgAi.aiNeedDefend(player) && target.countCards("hej") > 2;
 		},
 		async content(event, trigger, player) {
 			const storage = player.getStorage(event.name, 0),
@@ -16832,10 +16882,8 @@ const skills = {
 						.chooseButton({
 							createDialog: [get.translation(target) + "的技能", [buttons, "textbutton"]],
 							ai(button) {
-								if (get.attitude(get.player(), get.event().source) < 0) {
-									return get.skillRank(button.link);
-								}
-								return get.info(button.link).ai?.neg;
+								const source = get.event().source;
+								return get.attitude(get.player(), source) < 0 ? lib.jlsg.ai.aiSkillValue(button.link, source) : -(get.info(button.link).ai?.neg || 0);
 							},
 							forced: true,
 						})
@@ -16865,7 +16913,7 @@ const skills = {
 					.chooseButton({
 						createDialog: ["选择要获得的技能", [Object.entries(map).map(i => [i[1], i[0]]), "skill"]],
 						ai(button) {
-							return get.skillRank(button.link);
+							return lib.jlsg.ai.aiSkillValue(button.link, get.player());
 						},
 						forced: true,
 					})
@@ -16888,8 +16936,9 @@ const skills = {
 					.set("cardx", cards[0])
 					.set("filterTarget", (card, player, target) => target != get.event().source)
 					.set("ai", target => {
-						const sha = get.autoViewAs({ name: "sha", isCard: true }, []);
-						return target.getUseValue(get.event().cardx) + get.effect(get.event().source, sha, target, player);
+						const sha = get.autoViewAs({ name: "sha", isCard: true }, []),
+							jlsgAi = lib.jlsg.ai;
+						return jlsgAi.aiTargetScore(player, target, "attack") + get.effect(get.event().source, sha, target, player) + jlsgAi.aiCardsValue(get.event().cardx ? [get.event().cardx] : [], target) * 0.1;
 					})
 					.forResult();
 				if (result.bool) {
@@ -16920,7 +16969,7 @@ const skills = {
 			return event.num > 0;
 		},
 		check(event, player) {
-			return true;
+			return event.num > 0 && !lib.jlsg.ai.aiNeedDefend(player);
 		},
 		prompt(event, player) {
 			return "雅士：是否摸两张牌？";
@@ -16940,12 +16989,12 @@ const skills = {
 			if (!player.hasSkill("jlsg_guanxu", null, false, false)) {
 				result = await player
 					.chooseBool("是否获得技能“观虚”？")
-					.set("ai", () => true)
+					.set("ai", (event, player) => !lib.jlsg.ai.aiNeedDefend(player))
 					.forResult();
 			} else {
 				result = await player
 					.chooseBool(`###是否重置“观虚”？###${get.skillInfoTranslation("jlsg_guanxu", player)}`)
-					.set("ai", () => true)
+					.set("ai", (event, player) => !lib.jlsg.ai.aiNeedDefend(player))
 					.forResult();
 			}
 			if (!result.bool) {
@@ -17070,12 +17119,11 @@ const skills = {
 			return event.player.countDiscardableCards(player, "he") > 1 && player.countDiscardableCards(player, "he") > 0;
 		},
 		check(event, player) {
-			let effect = get.effect(player, event.card, event.player, player),
-				att = get.attitude(player, event.player);
-			if (effect / att > 0) {
+			const jlsgAi = lib.jlsg.ai;
+			if (jlsgAi.aiAttitude(player, event.player) >= 0 || get.effect(player, event.card, event.player, player) >= 0) {
 				return false;
 			}
-			return get.effect(player, { name: "guohe_copy2" }, player, player) + 2 * get.effect(event.player, { name: "guohe_copy2" }, player, player);
+			return get.effect(player, { name: "guohe_copy2" }, player, player) + (2 * jlsgAi.aiCardsValue(event.player.getCards("he"), player)) / 4 > 0;
 		},
 		prompt(event, player) {
 			return `闭境：是否弃置${get.translation(event.player)}的两张牌，然后弃置自己一张牌`;
@@ -17137,14 +17185,9 @@ const skills = {
 					.set("prompt", `闭境：请弃置一张牌（已弃置${get.translation(colors)}）`)
 					.set("ai", card => {
 						const colors = get.event().colors;
-						if (colors.length == 2) {
-							return 6 - get.value(card);
-						} else {
-							if (get.color(card) == colors[0]) {
-								return 8 - get.value(card);
-							}
-							return 6 - get.value(card);
-						}
+						const jlsgAi = lib.jlsg.ai,
+							score = jlsgAi.aiSelfDiscardScore(card, get.player()) + 1;
+						return colors.length == 2 || get.color(card) == colors[0] ? score + 2 : score;
 					})
 					.set("colors", colors.unique())
 					.forResult();
@@ -17184,10 +17227,10 @@ const skills = {
 			event.result = await player
 				.chooseBool(`###${get.translation(event.skill)}：是否减1点体力上限并获得以下效果？###摸牌数、手牌上限、攻击范围、使用【杀】的次数上限+1`)
 				.set("ai", (event, player) => {
-					if (player.maxHp > game.countPlayer(true, undefined, true)) {
-						return player.isDamaged();
+					if (player.hp <= 1 || lib.jlsg.ai.aiNeedDefend(player) || player.maxHp <= 2) {
+						return false;
 					}
-					return player.isDamaged() && player.maxHp > 3;
+					return player.isDamaged() && player.countCards("h") > player.hp;
 				})
 				.forResult();
 		},
@@ -17306,11 +17349,11 @@ const skills = {
 						card = get.event().card,
 						toSelf = get.event().toSelf,
 						extraEff = get.event().extraEff;
-					const att = Math.sign(get.attitude(player, target));
+					const jlsgAi = lib.jlsg.ai;
 					if (toSelf) {
-						return get.effect(player, card, target, player) + extraEff;
+						return jlsgAi.aiSupportScore(player, player, "recover") + jlsgAi.aiSupportScore(player, player, "draw", 3) + get.effect(player, card, target, player) * 0.5;
 					}
-					return att * target.getUseValue(card) + extraEff;
+					return get.attitude(player, target) < 0 ? target.getUseValue(card) + jlsgAi.aiTargetScore(player, target, "attack") * 0.2 : -3;
 				})
 				.set("extraEff", get.recoverEffect(player, player, player) + get.effect(player, { name: "draw" }, player, player) * 1.5)
 				.set("card", card)
@@ -17387,7 +17430,7 @@ const skills = {
 				const result = await player
 					.chooseBool(get.prompt2(event.name, player.getStorage("jlsg_zhuihuan")[0], player))
 					.set("ai", (event, player) => {
-						return player.getStorage("jlsg_zhuihuan")[0].reduce((sum, current) => sum + get.damageEffect(current, player, player), 0) > 0;
+						return player.getStorage("jlsg_zhuihuan")[0].every(current => get.attitude(player, current) < 0) && player.getStorage("jlsg_zhuihuan")[0].reduce((sum, current) => sum + lib.jlsg.ai.aiDamageScore(player, current), 0) > 0;
 					})
 					.forResult();
 				if (result.bool) {
@@ -17531,7 +17574,7 @@ const skills = {
 		ai: {
 			fireAttack: true,
 			order(item, player) {
-				return 2 * player.maxHp - player.countMark("jlsg_jishe_used");
+				return lib.jlsg.ai.aiNeedDefend(player) ? 0.5 : 2 * player.maxHp - player.countMark("jlsg_jishe_used");
 			},
 			result: {
 				player(player) {
@@ -17599,7 +17642,8 @@ const skills = {
 			return get.prompt("jlsg_lianhua", event.player);
 		},
 		check(event, player) {
-			return true;
+			const jlsgAi = lib.jlsg.ai;
+			return (player !== event.player && get.attitude(player, event.player) > 0) || (get.attitude(player, event.player) < 0 && !jlsgAi.aiNeedDefend(player) && event.player.countCards("he") <= 2);
 		},
 		async content(event, trigger, player) {
 			if (trigger.player != player) {
@@ -17652,7 +17696,7 @@ const skills = {
 			return cards.some(i => i.classList.contains("jlsg_tempCard-glow") || i.hasGaintag("eternal_zuoyou_manjuan"));
 		},
 		check(event, player) {
-			return get.effect(player, { name: "draw" }, player, player) > 0;
+			return player.hp > 1 && !lib.jlsg.ai.aiNeedDefend(player) && get.effect(player, { name: "draw" }, player, player) > 0;
 		},
 		frequent: true,
 		async content(event, trigger, player) {
@@ -17832,7 +17876,7 @@ const skills = {
 						player = get.player(),
 						otherEff = get.event().otherEff,
 						eff = get.effect(target, trigger.card, trigger.player, player);
-					return eff + otherEff;
+					return eff + otherEff + lib.jlsg.ai.aiTargetScore(player, target, "attack") * 0.2;
 				})
 				.forResult();
 		},
@@ -17878,9 +17922,10 @@ const skills = {
 				.set("prompt2", `对${get.translation(targets)}使用一张${get.translation(card)}然后摸两张牌`)
 				.set("ai", (event, player) => {
 					const { targets, card } = get.event();
-					const useEff = targets.reduce((sum, current) => sum + get.effect(current, card, player, player), 0),
-						drawEff = get.effect(player, { name: "draw" }, player, player);
-					return useEff + drawEff > 0;
+					const jlsgAi = lib.jlsg.ai,
+						useEff = targets.reduce((sum, current) => sum + get.effect(current, card, player, player), 0),
+						drawEff = jlsgAi.aiSupportScore(player, player, "draw", 2);
+					return useEff + drawEff > (jlsgAi.aiNeedDefend(player) ? 3 : 0);
 				})
 				.set("card", card)
 				.set(
@@ -17950,7 +17995,8 @@ const skills = {
 				})
 				.set("ai", target => {
 					const player = get.player();
-					const targetEff = get.effect(target, { name: "losehp" }, player, player);
+					const jlsgAi = lib.jlsg.ai,
+						targetEff = jlsgAi.aiDamageScore(player, target);
 					if (!get.event().sexFilter) {
 						return targetEff;
 					}
@@ -17974,7 +18020,7 @@ const skills = {
 		audio: "ext:极略/audio/skill:2",
 		trigger: { global: "loseHpEnd" },
 		check(event, player) {
-			return true;
+			return lib.jlsg.ai.aiNeedDefend(player) || player.getDamagedHp() > 0;
 		},
 		async content(event, trigger, player) {
 			const list = lib.jlsg.typePBTY.basic.randomGets(2),
@@ -18059,9 +18105,10 @@ const skills = {
 					const player = get.player(),
 						min = get.event().numberList[0],
 						max = get.event().numberList[1];
-					let hs = target.countDiscardableCards(target, "h"),
-						att = get.attitude(player, target);
-					return Math.max(att * Math.max(0, min - hs), att * (max - hs));
+					const jlsgAi = lib.jlsg.ai,
+						hs = target.countDiscardableCards(target, "h"),
+						att = jlsgAi.aiAttitude(player, target);
+					return Math.max(att * Math.max(0, min - hs), att * (max - hs)) + jlsgAi.aiTargetScore(player, target, "disrupt") * 0.2;
 				})
 				.set("numberList", [min, max])
 				.forResult();
@@ -18131,7 +18178,7 @@ const skills = {
 		ai: {
 			expose: 0.2,
 			order(item, player) {
-				if (player.hasCard(i => get.subtype(i) === "equip1", "h")) {
+				if (player.countCards("he", card => get.subtype(card) === "equip1" && get.value(card, player) > 4)) {
 					return 11;
 				}
 				return 1;
@@ -18381,7 +18428,7 @@ const skills = {
 							forced: true,
 							createDialog: [`###铸刃###请选择${get.translation(target)}的一张武器牌进行附魔`, [es1, "vcard"]],
 							ai({ link: vcard }) {
-								return get.value(vcard) * get.attitude(get.player(), target);
+								return get.value(vcard) * Math.abs(lib.jlsg.ai.aiAttitude(get.player(), target));
 							},
 						})
 						.set("target", target)
@@ -19133,7 +19180,7 @@ const skills = {
 			result: {
 				player: 1,
 				target(player, target) {
-					return get.attitude(player, target);
+					return lib.jlsg.ai.aiTargetScore(player, target, "control");
 				},
 			},
 		},
@@ -19205,8 +19252,8 @@ const skills = {
 			const result = await player
 				.chooseControl(lib.suit, "cancel2")
 				.set("prompt", get.prompt2(event.skill))
-				.set("ai", (event, player) => {
-					return get.event().check;
+				.set("ai", () => {
+					return get.event().check >= 0 ? lib.suit[get.event().check] : "cancel2";
 				})
 				.set(
 					"check",
@@ -19394,10 +19441,8 @@ const skills = {
 					.set("filterTarget", (_, player, target) => target != player)
 					.set("ai", target => {
 						const { loseHp, player } = get.event();
-						if (loseHp.includes(target)) {
-							return get.effect(target, { name: "losehp" }, player, player);
-						}
-						return -get.attitude(player, target);
+						const jlsgAi = lib.jlsg.ai;
+						return loseHp.includes(target) ? jlsgAi.aiDamageScore(player, target) : jlsgAi.aiTargetScore(player, target, "disrupt");
 					})
 					.set("loseHp", loseHp);
 				next.set(
@@ -19458,8 +19503,10 @@ const skills = {
 		filter(event, player) {
 			return event.source == player || event.player == player;
 		},
-		check() {
-			return true;
+		check(event, player) {
+			const jlsgAi = lib.jlsg.ai,
+				foe = event.name == "damage" ? event.source : event.player;
+			return !jlsgAi.aiNeedDefend(player) && (get.attitude(player, foe) < 0 || (player !== foe && get.attitude(player, foe) > 0));
 		},
 		async content(event, trigger, player) {
 			await player.draw(2);
@@ -19492,7 +19539,7 @@ const skills = {
 				.set("ai", (event, player) => {
 					const { targets } = get.event(),
 						trigger = event.getTrigger();
-					return targets.reduce((sum, target) => sum + get.damageEffect(target, trigger.source, player, trigger.nature), 0) > 0;
+					return targets.every(target => get.attitude(player, target) < 0) && targets.reduce((sum, target) => sum + lib.jlsg.ai.aiDamageScore(player, target, trigger.num, trigger.nature), 0) > 0;
 				})
 				.set("targets", targets)
 				.forResult();
@@ -19713,8 +19760,9 @@ const skills = {
 				.chooseTarget(`###${get.translation(event.skill)}###选择一名非此牌目标角色，你令其交给你一张点数大于或小于此牌点数的牌，否则其代替你成为此牌目标`)
 				.set("filterTarget", (_, player, target) => !get.event().targets.includes(target))
 				.set("ai", target => {
-					const { player, source, card } = get.event();
-					return get.effect(target, card, source, player);
+					const { player, source, card } = get.event(),
+						jlsgAi = lib.jlsg.ai;
+					return get.effect(target, card, source, player) + jlsgAi.aiCardsValue(target.getCards("he"), player) * 0.1 + jlsgAi.aiTargetScore(player, target, "disrupt") * 0.2;
 				})
 				.set("source", trigger.player)
 				.set("targets", trigger.targets)
@@ -19730,10 +19778,12 @@ const skills = {
 					.set("prompt", `###逊贤###选择令${get.translation(target)}交给你点数大于或小于${get.number(trigger.card)}的一张牌`)
 					.set("ai", () => {
 						const { controls } = get.event();
-						if (get.event().getRand() < 0.5) {
-							return controls[0];
-						}
-						return controls[1];
+						const { target, card } = get.event(),
+							num = get.number(card, target),
+							greater = target.getCards("he", c => get.number(c, target) > num),
+							less = target.getCards("he", c => get.number(c, target) < num),
+							jlsgAi = lib.jlsg.ai;
+						return jlsgAi.aiCardsValue(greater, get.player()) >= jlsgAi.aiCardsValue(less, get.player()) ? controls[0] : controls[1];
 					})
 					.forResult();
 				if (result2?.control && result2.control != "cancel2") {
@@ -19787,14 +19837,8 @@ const skills = {
 				.set("prompt2", `令${get.translation(target)}摸三张牌，然后弃置三张牌，你获得以此法弃置的类别相同且数量最多的牌`)
 				.set("ai", (event, player) => {
 					const target = event.getTrigger().player;
-					const att = get.attitude(player, target);
-					if (att > 0) {
-						return true;
-					}
-					if (att <= 0 && target.countCards("he") <= 3) {
-						return true;
-					}
-					return false;
+					const jlsgAi = lib.jlsg.ai;
+					return (player !== target && get.attitude(player, target) > 0) || (get.attitude(player, target) < 0 && jlsgAi.aiCardsValue(target.getCards("he"), player) < 4);
 				})
 				.forResult();
 			event.result = {
@@ -19839,7 +19883,7 @@ const skills = {
 						.chooseBool(`是否令${get.translation(target)}摸三张牌？`)
 						.set("ai", (event, player) => {
 							const [target] = event.targets;
-							return get.effect(target, { name: "draw" }, player, player) > 0;
+							return lib.jlsg.ai.aiSupportScore(player, target, "draw") > 0;
 						})
 						.forResult();
 					if (drawResult?.bool) {
@@ -19867,7 +19911,7 @@ const skills = {
 			return get.type(card, "trick") == "trick";
 		},
 		check(card) {
-			return 6 - get.value(card);
+			return lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) + 1;
 		},
 		filterTarget(card, player, target) {
 			return target != player && player.inRange(target);
@@ -20018,7 +20062,8 @@ const skills = {
 					if (att > 0) {
 						return 0;
 					}
-					return att * target.countCards("he");
+					const jlsgAi = lib.jlsg.ai;
+					return jlsgAi.aiDamageScore(player, target, target.maxHp) + jlsgAi.aiCardsValue(target.getCards("he"), player) * 0.2 - (player.hp <= 3 ? 3 : 0);
 				}).forResult();
 			if (result?.bool && result.targets?.length) {
 				const [target] = result.targets;
@@ -20104,7 +20149,7 @@ const skills = {
 			event.result = await player
 				.chooseTarget(`###${get.prompt(event.skill)}###清除场上所有“轻缘”标记并令一名其他角色获得“轻缘”标记`)
 				.set("filterTarget", (_, player, target) => target != player && !target.hasMark("jlsg_qingyuan"))
-				.set("ai", target => -get.attitude(get.player(), target) * (target.countCards("h") + 0.1))
+				.set("ai", target => lib.jlsg.ai.aiTargetScore(get.player(), target, "disrupt") + target.countCards("h") * 0.1)
 				.forResult();
 		},
 		async content(event, trigger, player) {
@@ -20173,7 +20218,7 @@ const skills = {
 							if (num > 0) {
 								return get.effect(target, { name: "losehp" }, player, player) > 0;
 							}
-							return get.attitude(player, target) > 0;
+							return false;
 						})
 						.set("target", trigger.player)
 						.set("num", num)
@@ -20209,7 +20254,7 @@ const skills = {
 			return get.color(card) == "red";
 		},
 		check(card) {
-			return 10 - get.value(card);
+			return lib.jlsg.ai.aiSelfDiscardScore(card, get.player());
 		},
 		group: "jlsg_chongshen_give",
 		subSkill: {
@@ -20234,7 +20279,7 @@ const skills = {
 						.set("filterTarget", (_, player, target) => target != player)
 						.set("ai", target => {
 							const { player, cards } = get.event();
-							return get.value(cards, target) * get.attitude(player, target);
+							return lib.jlsg.ai.aiCardsValue(cards, target) * lib.jlsg.ai.aiAttitude(player, target);
 						})
 						.set("cards", trigger.cards.filterInD("od"))
 						.forResult();
@@ -20260,6 +20305,9 @@ const skills = {
 		},
 		filter(event, player) {
 			return player.countDiscardableCards(player, "he") > 0;
+		},
+		check(event, player) {
+			return player.countDiscardableCards(player, "he") > (lib.jlsg.ai.aiNeedDefend(player) ? 1 : 0);
 		},
 		async cost(event, trigger, player) {
 			event.result = await player.chooseToDiscard("he", get.prompt2(event.skill)).set("chooseonly", true).forResult();
@@ -20319,7 +20367,10 @@ const skills = {
 				}
 				return !lib.jlsg.skillDisabled(sk);
 			});
-			let result = await player.chooseButton([get.prompt2(event.skill), [skills, "skill"]]).forResult();
+			let result = await player
+				.chooseButton([get.prompt2(event.skill), [skills, "skill"]])
+				.set("ai", button => lib.jlsg.ai.aiSkillValue(button.link, get.player()))
+				.forResult();
 			event.result = {
 				bool: result.bool,
 				cost_data: result?.links || [],
@@ -20340,6 +20391,8 @@ const skills = {
 			let result = await trigger.player
 				.chooseButton([`交给${get.translation(player)}一个技能`, [skills, "skill"]])
 				.set("forced", true)
+				.set("ai", button => lib.jlsg.ai.aiSkillValue(button.link, get.event().source))
+				.set("source", trigger.player)
 				.forResult();
 			trigger.player.removeSkill(result.links);
 			player.addSkill(result.links);
@@ -20363,7 +20416,7 @@ const skills = {
 						filterTarget: lib.filter.notMe,
 						ai(target) {
 							let player = get.player();
-							return -get.attitude(player, target);
+							return lib.jlsg.ai.aiDamageScore(player, target, 1) + lib.jlsg.ai.aiTargetScore(player, target, "attack") * 0.2;
 						},
 					})
 					.forResult();
@@ -20419,7 +20472,9 @@ const skills = {
 		ai: {
 			order: 10,
 			result: {
-				target: 10,
+				target(player, target) {
+					return lib.jlsg.ai.aiTargetScore(player, target, "support") + (["shu", "wu", "qun"].includes(target.group) ? 0 : 2);
+				},
 			},
 		},
 		group: ["jlsg_junbing_damage"],
@@ -20524,7 +20579,7 @@ const skills = {
 						if (get.event().att < 0) {
 							return 0;
 						}
-						return 7 - get.value(card);
+						return lib.jlsg.ai.aiSelfDiscardScore(card, get.player()) + 2;
 					},
 					chooseonly: true,
 					att: get.attitude(player, trigger.player),
@@ -20635,6 +20690,9 @@ const skills = {
 											const skills = get.event().jlsg_falu_skill;
 											return skills.some(sk => !target.hasSkill(sk, null, false, false));
 										},
+										ai(target) {
+											return lib.jlsg.ai.aiTargetScore(get.player(), target, "support");
+										},
 										forced: true,
 									})
 									.set("jlsg_falu_skill", skillList)
@@ -20658,8 +20716,7 @@ const skills = {
 									.chooseTarget({
 										prompt: "对一名角色造成2点雷电伤害",
 										ai(target) {
-											const player = get.player();
-											return -get.attitude(player, target);
+											return lib.jlsg.ai.aiDamageScore(get.player(), target, 2, "thunder") + lib.jlsg.ai.aiTargetScore(get.player(), target, "attack") * 0.2;
 										},
 									})
 									.forResult();
@@ -20716,7 +20773,7 @@ const skills = {
 						ai(button) {
 							const player = get.player();
 							const source = get.event().source;
-							return -get.attitude(player, source);
+							return lib.jlsg.ai.aiSkillValue(button.link, source);
 						},
 					})
 					.set("source", source)
@@ -20758,6 +20815,9 @@ const skills = {
 		usable: 1,
 		filter(event, player) {
 			return event.addSkill?.length && player.hasDiscardableCards(player, "h", card => get.suit(card) == "heart");
+		},
+		check(event, player) {
+			return player !== event.player && get.attitude(player, event.player) > 0;
 		},
 		async cost(event, trigger, player) {
 			event.result = await player
@@ -20855,13 +20915,9 @@ const skills = {
 					.chooseButton({
 						createDialog: [`###${get.translation(event.skill)}###选择一种牌的处理方式，然后令${get.translation(target)}对自己造成等同于获得牌数的伤害。`, [["自己获得", "置于牌堆顶"], "textbutton"]],
 						ai(button) {
-							const { att } = get.event();
-							if (att > 0) {
-								return 0;
-							}
-							return 1;
+							return button.link === "自己获得" ? lib.jlsg.ai.aiCardsValue(get.event().cards, get.player()) : 0;
 						},
-						att: get.attitude(player, target),
+						cards: trigger.getg(target),
 					})
 					.forResult();
 				if (result?.bool) {
@@ -20937,7 +20993,7 @@ const skills = {
 						const { player, redCount, allBlack } = get.event();
 						const att = get.attitude(player, target);
 						if (att > 0) {
-							return att / (1 + target.countCards("h"));
+							return (att * (1 + get.event().redCount)) / (1 + target.countCards("h"));
 						}
 						if (allBlack && player.hasSkill("jlsg_shiming") && !player.countSkill("jlsg_shiming")) {
 							return get.damageEffect(target, target, player);
