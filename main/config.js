@@ -101,12 +101,18 @@ let block = {
 					parts.pop();
 					if (parts.length) await game.promises.ensureDirectory(`${base}/${parts.join("/")}`);
 				};
-				const listFiles = async dir => {
+				const listFiles = async (dir, skip = () => false) => {
 					const result = [];
 					const walk = async current => {
 						const [folders, files] = await game.promises.getFileList(current);
-						for (const file of files) result.push(`${current}/${file}`.replace(`${dir}/`, ""));
-						for (const folder of folders) await walk(`${current}/${folder}`);
+						for (const file of files) {
+							const rel = `${current}/${file}`.replace(`${dir}/`, "");
+							if (!skip(rel)) result.push(rel);
+						}
+						for (const folder of folders) {
+							const rel = `${current}/${folder}`.replace(`${dir}/`, "");
+							if (!skip(rel)) await walk(`${current}/${folder}`);
+						}
 					};
 					try {
 						await walk(dir);
@@ -373,7 +379,9 @@ let block = {
 					cancelButton.style.background = "#777";
 					cancelButton.style.cursor = "pointer";
 					cancelButton.style.userSelect = "none";
+					let canCancel = true;
 					cancelButton.onclick = () => {
+						if (!canCancel) return;
 						cancelAll();
 						statusDiv.textContent = "正在取消...";
 						cancelButton.style.pointerEvents = "none";
@@ -382,6 +390,11 @@ let block = {
 						update(text, ratio) {
 							statusDiv.textContent = text;
 							fill.style.width = `${Math.max(0, Math.min(100, Math.round(ratio * 100)))}%`;
+						},
+						//下载完成后进入备份/覆盖阶段，此时取消已无法中止文件写入，直接隐藏入口
+						disableCancel() {
+							canCancel = false;
+							cancelButton.style.display = "none";
 						},
 						close() {
 							dialog.remove();
@@ -481,6 +494,7 @@ let block = {
 						};
 						await Promise.all(Array.from({ length: maxConcurrent }, () => worker()));
 						if (cancelled) throw new Error("已取消更新");
+						progress.disableCancel();
 						progress.update("下载完毕，校验临时目录中...", 1);
 						const tempInfo = JSON.parse(await game.promises.readFileAsText(`${tempDir}/info.json`));
 						if (!tempInfo || typeof tempInfo !== "object" || tempInfo.version !== remoteInfo.version) throw new Error("临时目录info.json校验失败");
@@ -537,7 +551,7 @@ let block = {
 					const state = lib.config[stateKey];
 					if (state && state.stage === "installing") {
 						try {
-							const backupFiles = await listFiles(backupDir);
+							const backupFiles = await listFiles(backupDir, shouldIgnore);
 							await copyFiles(backupDir, extDir, backupFiles);
 							await removeDirSafe(backupDir);
 							delete lib.config[stateKey];
@@ -1252,17 +1266,24 @@ if (lib.config["extension_极略_update_state"]) {
 			const extDir = "extension/极略",
 				tempDir = `${extDir}/update_temp`,
 				backupDir = `${extDir}/update_backup`,
+				shouldIgnore = path => [".git", "update_temp", "update_backup", "skin"].includes(path) || path.startsWith(".git/") || path.startsWith("skin/"),
 				ensureDirByFile = async (base, file) => {
 					const parts = file.split("/");
 					parts.pop();
 					if (parts.length) await game.promises.ensureDirectory(`${base}/${parts.join("/")}`);
 				},
-				listFiles = async dir => {
+				listFiles = async (dir, skip = () => false) => {
 					const result = [];
 					const walk = async current => {
 						const [folders, files] = await game.promises.getFileList(current);
-						for (const file of files) result.push(`${current}/${file}`.replace(`${dir}/`, ""));
-						for (const folder of folders) await walk(`${current}/${folder}`);
+						for (const file of files) {
+							const rel = `${current}/${file}`.replace(`${dir}/`, "");
+							if (!skip(rel)) result.push(rel);
+						}
+						for (const folder of folders) {
+							const rel = `${current}/${folder}`.replace(`${dir}/`, "");
+							if (!skip(rel)) await walk(`${current}/${folder}`);
+						}
 					};
 					try {
 						await walk(dir);
@@ -1285,7 +1306,7 @@ if (lib.config["extension_极略_update_state"]) {
 					}
 				}
 				if (rollback) {
-					for (const file of await listFiles(backupDir)) {
+					for (const file of await listFiles(backupDir, shouldIgnore)) {
 						const data = await game.promises.readFile(`${backupDir}/${file}`);
 						await ensureDirByFile(extDir, file);
 						await game.promises.writeFile(data, file.includes("/") ? `${extDir}/${file.split("/").slice(0, -1).join("/")}` : extDir, file.split("/").pop());
