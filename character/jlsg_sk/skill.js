@@ -8078,7 +8078,6 @@ const skills = {
 						return lib.jlsg.ai.aiTargetScore(player, target, "support") + target.countCards("hej") * 0.1;
 					},
 				})
-				.set("suit", suit)
 				.forResult();
 		},
 		async content(event, trigger, player) {
@@ -8104,6 +8103,7 @@ const skills = {
 						return controls.indexOf(foeCards > 0 ? "角色" : "牌堆");
 					},
 				})
+				.set("suit", suit)
 				.forResult();
 			if (typeof result?.index === "number") {
 				game.log(player, "选择了", result.control);
@@ -8868,8 +8868,7 @@ const skills = {
 					})
 					.set("ai", ({ link: [_, __, name, nature] }) => {
 						const card = get.autoViewAs({ name, nature }, []);
-						const player = get.player();
-						return get.attitude(player, get.event().target) < 0 ? -player.getUseValue(card, false, false) : player.getUseValue(card, false, false);
+						return get.player().getUseValue(card, false, false);
 					})
 					.forResult();
 				if (result?.bool) {
@@ -19721,7 +19720,7 @@ const skills = {
 					storage.record = [13];
 				}
 				game.broadcastAll(
-					function (ind) {
+					function (player, ind) {
 						let bgColor = get.info("jlsg_guanchao").markColor[ind][0],
 							text = '<span style="color: ' + get.info("jlsg_guanchao").markColor[ind][1] + '">潮</span>';
 						if (player.marks.jlsg_guanchao) {
@@ -19729,6 +19728,7 @@ const skills = {
 							player.marks.jlsg_guanchao.firstChild.innerHTML = text;
 						}
 					},
+					player,
 					storage.increase ? 0 : 1
 				);
 				game.log(player, "将“观潮”的", `#y${storage.increase ? "小" : "大"}于`, "改为", `#y${storage.increase ? "大" : "小"}于`);
@@ -19777,14 +19777,15 @@ const skills = {
 					.chooseControl("大于", "小于")
 					.set("prompt", `###逊贤###选择令${get.translation(target)}交给你点数大于或小于${get.number(trigger.card)}的一张牌`)
 					.set("ai", () => {
-						const { controls } = get.event();
-						const { target, card } = get.event(),
+						const { controls, target, card } = get.event(),
 							num = get.number(card, target),
 							greater = target.getCards("he", c => get.number(c, target) > num),
 							less = target.getCards("he", c => get.number(c, target) < num),
 							jlsgAi = lib.jlsg.ai;
 						return jlsgAi.aiCardsValue(greater, get.player()) >= jlsgAi.aiCardsValue(less, get.player()) ? controls[0] : controls[1];
 					})
+					.set("target", target)
+					.set("card", trigger.card)
 					.forResult();
 				if (result2?.control && result2.control != "cancel2") {
 					result = await target

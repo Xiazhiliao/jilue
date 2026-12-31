@@ -1306,13 +1306,14 @@ const skills = {
 				const prompt = `星陨：请选择获得一个技能`;
 				if (player.isOnline2()) {
 					player.send(
-						(cards, prompt, id) => {
-							const dialog = ui.create.dialog(prompt, [cards, get.info(event.name).$createButton]);
+						(cards, prompt, id, name) => {
+							const dialog = ui.create.dialog(prompt, [cards, get.info(name).$createButton]);
 							dialog.videoId = id;
 						},
 						Object.entries(storage),
 						prompt,
-						id
+						id,
+						event.name
 					);
 				}
 				dialog = ui.create.dialog(prompt, [Object.entries(storage), get.info(event.name).$createButton]);
@@ -7151,10 +7152,14 @@ const skills = {
 			if (!skills.length) {
 				return;
 			}
-			game.broadcastAll(target => {
-				target.storage.jlsg_xingwu_skill = target.storage.jlsg_xingwu_skill || [];
-				target.storage.jlsg_xingwu_skill.addArray(skills);
-			}, target);
+			game.broadcastAll(
+				(target, skills) => {
+					target.storage.jlsg_xingwu_skill = target.storage.jlsg_xingwu_skill || [];
+					target.storage.jlsg_xingwu_skill.addArray(skills);
+				},
+				target,
+				skills
+			);
 			await target.addSkills(skills);
 		},
 		async removeSkill(target) {

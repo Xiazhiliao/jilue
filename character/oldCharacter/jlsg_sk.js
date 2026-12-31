@@ -352,7 +352,6 @@ export default {
 									return result;
 								},
 							});
-							player.isUnderControl;
 							let isUnderControl = Object.getOwnPropertyDescriptor(lib.element.Player.prototype, "isUnderControl");
 							Object.defineProperty(lib.element.Player.prototype, "isUnderControl", {
 								...isUnderControl,
