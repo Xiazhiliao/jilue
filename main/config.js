@@ -60,25 +60,37 @@ let block = {
 		},
 		checkUpdate: {
 			clear: true,
-			name: '<button type="button">检查扩展更新</button>',
+			branch: "main",
+			name: '<button type="button">检查稳定版更新（main）</button>',
 			async onclick() {
-				if (this.textContent !== "检查扩展更新") return;
+				const cfg = this._link?.config || {};
+				const branch = cfg.branch || "main";
+				const isDev = Boolean(cfg.isDev);
+				const buttonHTML = cfg.name || '<button type="button">检查扩展更新</button>';
+				const buttonText = String(buttonHTML).replace(/<[^>]*>/g, "");
+				if (this.textContent !== buttonText) return;
 				const extname = "极略",
 					repo = "Xiazhiliao/jilue",
-					branch = "PR-Branch",
 					apiBase = `https://api.github.com/repos/${repo}`,
 					rawBase = `https://raw.githubusercontent.com/${repo}/${branch}`,
 					extDir = `extension/${extname}`,
 					tempDir = `${extDir}/update_temp`,
 					backupDir = `${extDir}/update_backup`,
+					manifestFile = "update_manifest.json",
+					manifestPath = `${extDir}/${manifestFile}`,
 					stateKey = `extension_${extname}_update_state`,
 					commitKey = `extension_${extname}_update_commit`,
-					manifestKey = `extension_${extname}_update_manifest`;
-				//忽略用户自定义皮肤与更新临时目录，避免清理时被误删
-				const shouldIgnore = path => [".git", "update_temp", "update_backup"].includes(path) || path.startsWith(".git/") || path.startsWith("skin/") || path.startsWith("update_temp/") || path.startsWith("update_backup/");
+					legacyManifestKey = `extension_${extname}_update_manifest`;
+				//忽略用户自定义皮肤与更新自身文件，避免被当作远端文件或误删
+				const shouldIgnore = path => [".git", "update_temp", "update_backup", manifestFile].includes(path) || path.startsWith(".git/") || path.startsWith("skin/") || path.startsWith("update_temp/") || path.startsWith("update_backup/");
 				const resetButton = () => {
-					this.innerHTML = '<button type="button">检查扩展更新</button>';
+					this.innerHTML = buttonHTML;
 				};
+				//无WebCrypto时无法校验Git blob SHA，明确禁止在线更新而非降级跳过校验
+				if (!globalThis.crypto?.subtle?.digest) {
+					alert("当前环境不支持WebCrypto，无法校验下载文件完整性，已禁止在线更新。请在支持WebCrypto的客户端中更新，或手动安装扩展。");
+					return;
+				}
 				const saveState = async state => {
 					lib.config[stateKey] = state;
 					await game.promises.saveConfig(stateKey, state);
@@ -111,10 +123,43 @@ let block = {
 						await game.promises.writeFile(data, file.includes("/") ? `${toDir}/${file.split("/").slice(0, -1).join("/")}` : toDir, file.split("/").pop());
 					}
 				};
-				const fetchJson = async (url, label) => {
-					const res = await fetch(url, { cache: "no-store" });
-					if (!res.ok) throw new Error(`获取${label}失败（HTTP ${res.status}）`);
-					return res.json();
+				const readManifest = async () => {
+					try {
+						const data = JSON.parse(await game.promises.readFileAsText(manifestPath));
+						if (data && typeof data === "object" && data.files && typeof data.files === "object") return data;
+					} catch (e) {}
+					return null;
+				};
+				const writeManifest = async (sha, files) => {
+					const text = JSON.stringify({ branch, sha, files }, null, "\t");
+					await game.promises.writeFile(new TextEncoder().encode(text).buffer, extDir, manifestFile);
+				};
+				let cancelled = false;
+				const controllers = new Set();
+				const cancelAll = () => {
+					cancelled = true;
+					for (const controller of controllers) controller.abort();
+				};
+				//带超时与重试的请求，受全局取消开关控制
+				const fetchWithRetry = async (url, label, retries = 2) => {
+					for (let attempt = 0; attempt <= retries; attempt++) {
+						if (cancelled) throw new Error("已取消更新");
+						const controller = new AbortController();
+						controllers.add(controller);
+						const timer = setTimeout(() => controller.abort(), 30000);
+						try {
+							const res = await fetch(url, { cache: "no-store", signal: controller.signal });
+							if (!res.ok) throw new Error(`HTTP ${res.status}`);
+							return res;
+						} catch (e) {
+							if (cancelled) throw new Error("已取消更新");
+							if (attempt === retries) throw new Error(`${label}失败：${e.message || e}`);
+							await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+						} finally {
+							clearTimeout(timer);
+							controllers.delete(controller);
+						}
+					}
 				};
 				//将commit的ISO时间转换为东八区时间文本
 				const formatCommitTime = date => {
@@ -133,9 +178,8 @@ let block = {
 					const time = Object.fromEntries(parts.filter(part => part.type !== "literal").map(part => [part.type, part.value]));
 					return `${time.year}/${time.month}/${time.day} ${time.hour}:${time.minute}:${time.second}`;
 				};
-				//计算Git blob对象的SHA-1，用于校验下载文件的完整性；不支持WebCrypto时跳过校验
+				//计算Git blob对象的SHA-1，用于校验下载文件的完整性
 				const gitBlobSha = async data => {
-					if (!globalThis.crypto?.subtle) return null;
 					const header = new TextEncoder().encode(`blob ${data.byteLength}\0`);
 					const buffer = new Uint8Array(header.byteLength + data.byteLength);
 					buffer.set(header, 0);
@@ -265,49 +309,113 @@ let block = {
 						mask.onclick = () => close(false);
 						dialog.onclick = e => e.stopPropagation();
 					});
+				//带进度条与取消按钮的安装进度框
+				const createProgressDialog = title => {
+					const mask = ui.create.div(ui.window);
+					mask.style.position = "absolute";
+					mask.style.left = "0";
+					mask.style.top = "0";
+					mask.style.width = "100%";
+					mask.style.height = "100%";
+					mask.style.background = "rgba(0,0,0,0.5)";
+					mask.style.zIndex = 1145141919810;
+					const dialog = ui.create.div(mask);
+					dialog.style.position = "absolute";
+					dialog.style.left = "50%";
+					dialog.style.top = "50%";
+					dialog.style.transform = "translate(-50%, -50%)";
+					dialog.style.width = "min(600px, 90%)";
+					dialog.style.display = "flex";
+					dialog.style.flexDirection = "column";
+					dialog.style.gap = "12px";
+					dialog.style.padding = "16px";
+					dialog.style.boxSizing = "border-box";
+					dialog.style.background = "rgba(0,0,0,0.85)";
+					dialog.style.borderRadius = "12px";
+					dialog.style.color = "white";
+					const titleDiv = ui.create.div(dialog, title);
+					titleDiv.style.textAlign = "center";
+					titleDiv.style.fontSize = "20px";
+					const statusDiv = ui.create.div(dialog, "准备中...");
+					statusDiv.style.textAlign = "center";
+					statusDiv.style.fontSize = "14px";
+					statusDiv.style.wordBreak = "break-all";
+					const bar = ui.create.div(dialog);
+					bar.style.height = "8px";
+					bar.style.borderRadius = "4px";
+					bar.style.background = "rgba(255,255,255,0.2)";
+					bar.style.overflow = "hidden";
+					const fill = ui.create.div(bar);
+					fill.style.height = "100%";
+					fill.style.width = "0%";
+					fill.style.background = "#4caf50";
+					const cancelButton = ui.create.div(dialog, "取消更新");
+					cancelButton.style.alignSelf = "center";
+					cancelButton.style.padding = "6px 20px";
+					cancelButton.style.borderRadius = "8px";
+					cancelButton.style.background = "#777";
+					cancelButton.style.cursor = "pointer";
+					cancelButton.style.userSelect = "none";
+					cancelButton.onclick = () => {
+						cancelAll();
+						statusDiv.textContent = "正在取消...";
+						cancelButton.style.pointerEvents = "none";
+					};
+					return {
+						update(text, ratio) {
+							statusDiv.textContent = text;
+							fill.style.width = `${Math.max(0, Math.min(100, Math.round(ratio * 100)))}%`;
+						},
+						close() {
+							dialog.remove();
+							mask.remove();
+						},
+					};
+				};
 				try {
 					this.textContent = "检查更新中...";
-					const headCommit = await fetchJson(`${apiBase}/commits?sha=${branch}&per_page=1`, "远程提交信息");
+					const headCommit = await fetchWithRetry(`${apiBase}/commits?sha=${branch}&per_page=1`, "远程提交信息").then(res => res.json());
 					const remoteHead = Array.isArray(headCommit) && headCommit[0]?.sha;
 					if (!remoteHead) throw new Error("远程提交信息无效");
-					const remoteInfo = await fetchJson(`${rawBase}/info.json?t=${Date.now()}`, "远程info.json");
+					const remoteInfo = await fetchWithRetry(`${rawBase}/info.json?t=${Date.now()}`, "远程info.json").then(res => res.json());
 					if (!remoteInfo || typeof remoteInfo !== "object" || Array.isArray(remoteInfo)) throw new Error("远程info.json数据无效");
-					const localSha = lib.config[commitKey] || "";
+					const manifest = await readManifest();
+					const localSha = manifest?.sha || lib.config[commitKey] || "";
 					const localVersion = lib.extensionPack[extname]?.version || "";
-					const isLatest = localSha ? localSha === remoteHead : Boolean(remoteInfo.version) && remoteInfo.version === localVersion;
+					const isLatest = manifest ? manifest.branch === branch && localSha === remoteHead : Boolean(remoteInfo.version) && remoteInfo.version === localVersion;
 					let newCommits = [],
 						compareData = null;
 					if (!isLatest && localSha) {
 						this.textContent = "获取更新内容中...";
 						try {
-							compareData = await fetchJson(`${apiBase}/compare/${localSha}...${remoteHead}`, "更新对比信息");
+							compareData = await fetchWithRetry(`${apiBase}/compare/${localSha}...${remoteHead}`, "更新对比信息").then(res => res.json());
 							newCommits = Array.isArray(compareData.commits) ? compareData.commits : [];
 						} catch (e) {
 							//对比信息获取失败时退化为普通确认框，不影响更新
 							console.warn(e);
 						}
 					}
+					const branchName = isDev ? "开发版（PR-Branch）" : "稳定版（main）";
 					let confirmed;
 					if (newCommits.length) {
-						confirmed = await confirmUpdateWithCommits("检测到仓库有更新，是否安装仓库版本？", newCommits);
+						confirmed = await confirmUpdateWithCommits(`检测到${branchName}有更新${isDev ? "，开发版可能包含未修复的问题" : ""}，是否安装？`, newCommits);
 					} else {
-						confirmed = confirm(["当前扩展已是最新版本，是否重新安装扩展？", "检测到仓库有更新，是否安装仓库版本？"][isLatest ? 0 : 1]);
+						confirmed = confirm(isLatest ? `当前${branchName}已是最新版本，是否重新安装？` : `检测到${branchName}更新${isDev ? "，开发版可能包含未修复的问题" : ""}，是否安装？`);
 					}
 					if (!confirmed) {
 						resetButton();
 						return;
 					}
 					this.textContent = "获取文件列表中...";
-					const treeData = await fetchJson(`${apiBase}/git/trees/${remoteHead}?recursive=1`, "远程文件列表");
+					const treeData = await fetchWithRetry(`${apiBase}/git/trees/${remoteHead}?recursive=1`, "远程文件列表").then(res => res.json());
 					const remoteTree = (Array.isArray(treeData.tree) ? treeData.tree : []).filter(item => item.type === "blob" && !shouldIgnore(item.path));
 					if (!remoteTree.length) throw new Error("远程文件列表为空");
 					const remoteMap = new Map(remoteTree.map(item => [item.path, item.sha]));
-					const manifest = lib.config[manifestKey];
-					const hasManifest = manifest && typeof manifest === "object" && !Array.isArray(manifest) && Object.keys(manifest).length > 0;
+					const oldFiles = manifest?.files || (typeof lib.config[legacyManifestKey] === "object" && lib.config[legacyManifestKey] ? lib.config[legacyManifestKey] : null);
 					let needDownload = [];
-					if (hasManifest) {
+					if (oldFiles && Object.keys(oldFiles).length) {
 						for (const [path, sha] of remoteMap) {
-							if (manifest[path] !== sha) needDownload.push(path);
+							if (oldFiles[path] !== sha) needDownload.push(path);
 						}
 					} else if (compareData && Array.isArray(compareData.files)) {
 						for (const file of compareData.files) {
@@ -318,66 +426,94 @@ let block = {
 					}
 					//每次更新都重新写入info.json，版本号不变时也能刷新本地记录
 					if (!needDownload.includes("info.json") && remoteMap.has("info.json")) needDownload.push("info.json");
-					const localFiles = (await listFiles(extDir)).filter(path => !shouldIgnore(path));
-					const deletedFiles = localFiles.filter(path => !remoteMap.has(path));
+					//仅删除上一次manifest记录且远端已消失的文件，避免误删用户自定义内容
+					const deletedFiles = oldFiles ? Object.keys(oldFiles).filter(path => !remoteMap.has(path) && !shouldIgnore(path) && path !== "info.json") : [];
 					await saveState({
 						stage: "downloading",
 						time: Date.now(),
 						sha: remoteHead,
+						branch,
 					});
 					await removeDirSafe(tempDir);
 					await removeDirSafe(backupDir);
 					await game.promises.createDir(tempDir);
-					//先下载到临时目录，并按Git blob SHA校验
-					for (let i = 0; i < needDownload.length; i++) {
-						const file = needDownload[i];
-						const dir = file.split("/").slice(0, -1).join("/");
-						const targetDir = dir ? `${tempDir}/${dir}` : tempDir;
-						await ensureDirByFile(tempDir, file);
-						this.textContent = `正在下载：${file} (${i + 1}/${needDownload.length})`;
-						const url = `${rawBase}/${file.split("/").map(encodeURIComponent).join("/")}?t=${Date.now()}`;
-						const res = await fetch(url, { cache: "no-store" });
-						if (!res.ok) throw new Error(`下载失败：${file}`);
-						const data = await res.arrayBuffer();
-						const actual = await gitBlobSha(data);
-						if (actual && actual !== remoteMap.get(file)) throw new Error(`文件校验失败：${file}`);
-						await game.promises.writeFile(data, targetDir, file.split("/").pop());
-					}
-					this.textContent = "下载完毕，校验临时目录中...";
-					const tempInfo = JSON.parse(await game.promises.readFileAsText(`${tempDir}/info.json`));
-					if (!tempInfo || typeof tempInfo !== "object" || tempInfo.version !== remoteInfo.version) throw new Error("临时目录info.json校验失败");
-					await saveState({
-						stage: "installing",
-						time: Date.now(),
-						sha: remoteHead,
-					});
-					this.textContent = "校验完毕，备份旧扩展中...";
-					await game.promises.createDir(backupDir);
-					for (const file of [...new Set([...needDownload, ...deletedFiles])]) {
+					const progress = createProgressDialog(`安装${branchName}`);
+					try {
+						//并发下载（最多4路），每个文件带超时与重试，任意失败即中止整个更新
+						let nextIndex = 0,
+							done = 0;
+						const maxConcurrent = Math.min(4, needDownload.length);
+						const worker = async () => {
+							while (!cancelled) {
+								const i = nextIndex++;
+								if (i >= needDownload.length) return;
+								const file = needDownload[i];
+								const dir = file.split("/").slice(0, -1).join("/");
+								const targetDir = dir ? `${tempDir}/${dir}` : tempDir;
+								await ensureDirByFile(tempDir, file);
+								const url = `${rawBase}/${file.split("/").map(encodeURIComponent).join("/")}?t=${Date.now()}`;
+								const res = await fetchWithRetry(url, `下载 ${file}`);
+								const data = await res.arrayBuffer();
+								const actual = await gitBlobSha(data);
+								if (actual !== remoteMap.get(file)) throw new Error(`文件校验失败：${file}`);
+								await game.promises.writeFile(data, targetDir, file.split("/").pop());
+								done++;
+								progress.update(`正在下载：${file} (${done}/${needDownload.length})`, done / needDownload.length);
+								this.textContent = `正在下载 (${done}/${needDownload.length})...`;
+							}
+						};
+						await Promise.all(Array.from({ length: maxConcurrent }, () => worker()));
+						if (cancelled) throw new Error("已取消更新");
+						progress.update("下载完毕，校验临时目录中...", 1);
+						const tempInfo = JSON.parse(await game.promises.readFileAsText(`${tempDir}/info.json`));
+						if (!tempInfo || typeof tempInfo !== "object" || tempInfo.version !== remoteInfo.version) throw new Error("临时目录info.json校验失败");
+						await saveState({
+							stage: "installing",
+							time: Date.now(),
+							sha: remoteHead,
+							branch,
+						});
+						progress.update("校验完毕，备份旧扩展中...", 1);
+						await game.promises.createDir(backupDir);
+						for (const file of [...new Set([...needDownload, ...deletedFiles])]) {
+							try {
+								const data = await game.promises.readFile(`${extDir}/${file}`);
+								await ensureDirByFile(backupDir, file);
+								await game.promises.writeFile(data, file.includes("/") ? `${backupDir}/${file.split("/").slice(0, -1).join("/")}` : backupDir, file.split("/").pop());
+							} catch (e) {}
+						}
+						//一并备份旧manifest，供中断后回滚
 						try {
-							const data = await game.promises.readFile(`${extDir}/${file}`);
-							await ensureDirByFile(backupDir, file);
-							await game.promises.writeFile(data, file.includes("/") ? `${backupDir}/${file.split("/").slice(0, -1).join("/")}` : backupDir, file.split("/").pop());
+							const data = await game.promises.readFile(manifestPath);
+							await game.promises.writeFile(data, backupDir, manifestFile);
 						} catch (e) {}
+						progress.update("备份完毕，载入新内容中...", 1);
+						await copyFiles(tempDir, extDir, needDownload);
+						for (const file of deletedFiles) {
+							await game.promises.removeFile(`${extDir}/${file}`).catch(() => {});
+						}
+						await writeManifest(remoteHead, Object.fromEntries(remoteMap));
+						progress.update("载入完毕，缓存清理中...", 1);
+						await removeDirSafe(tempDir);
+						await removeDirSafe(backupDir);
+						delete lib.config[stateKey];
+						await game.promises.saveConfig(stateKey);
+						if (lib.config[legacyManifestKey]) {
+							delete lib.config[legacyManifestKey];
+							await game.promises.saveConfig(legacyManifestKey);
+						}
+						if (lib.config[commitKey]) {
+							delete lib.config[commitKey];
+							await game.promises.saveConfig(commitKey);
+						}
+						progress.close();
+						this.textContent = "扩展更新完成";
+						alert("扩展更新完成！\n\n即将重启游戏");
+						game.reload();
+					} catch (e) {
+						progress.close();
+						throw e;
 					}
-					this.textContent = "备份完毕，载入新内容中...";
-					await copyFiles(tempDir, extDir, needDownload);
-					for (const file of deletedFiles) {
-						if (file === "info.json") continue;
-						await game.promises.removeFile(`${extDir}/${file}`).catch(() => {});
-					}
-					this.textContent = "载入完毕，缓存清理中...";
-					await removeDirSafe(tempDir);
-					await removeDirSafe(backupDir);
-					lib.config[commitKey] = remoteHead;
-					lib.config[manifestKey] = Object.fromEntries(remoteMap);
-					await game.promises.saveConfig(commitKey, remoteHead);
-					await game.promises.saveConfig(manifestKey, lib.config[manifestKey]);
-					delete lib.config[stateKey];
-					await game.promises.saveConfig(stateKey);
-					this.textContent = "扩展更新完成";
-					alert("扩展更新完成！\n\n即将重启游戏");
-					game.reload();
 				} catch (e) {
 					console.error(e);
 					this.textContent = "扩展更新失败";
@@ -386,15 +522,26 @@ let block = {
 						try {
 							const backupFiles = await listFiles(backupDir);
 							await copyFiles(backupDir, extDir, backupFiles);
+							await removeDirSafe(backupDir);
+							delete lib.config[stateKey];
+							await game.promises.saveConfig(stateKey);
 						} catch (restoreError) {
 							console.error(restoreError);
+							alert("自动回滚失败，重启后可在扩展设置中点击「恢复中断的更新」手动回滚");
 						}
 					}
 					await removeDirSafe(tempDir);
-					alert(`更新失败：\n${e.message || e}`);
+					if (e.message !== "已取消更新") alert(`更新失败：\n${e.message || e}`);
 					resetButton();
 				}
 			},
+		},
+		checkUpdateDev: {
+			clear: true,
+			branch: "PR-Branch",
+			isDev: true,
+			name: '<button type="button">检查开发版更新（PR-Branch）</button>',
+			intro: "开发版分支，可能包含尚未修复的崩溃问题，请谨慎使用",
 		},
 		characterList: {
 			name: "极略将池",
@@ -1067,4 +1214,69 @@ block = {
 		init: false,
 	},
 };
+block.checkUpdateDev.onclick = block.checkUpdate.onclick;
+//启动时检测到残留的更新状态才显示恢复入口
+if (lib.config["extension_极略_update_state"]) {
+	block.recoverUpdate = {
+		clear: true,
+		name: '<button type="button">恢复中断的更新</button>',
+		async onclick() {
+			const stateKey = "extension_极略_update_state",
+				state = lib.config[stateKey];
+			if (!state) {
+				this.innerHTML = '<button type="button">恢复中断的更新</button>';
+				alert("没有检测到残留的更新状态");
+				this.hide();
+				return;
+			}
+			const extDir = "extension/极略",
+				tempDir = `${extDir}/update_temp`,
+				backupDir = `${extDir}/update_backup`,
+				ensureDirByFile = async (base, file) => {
+					const parts = file.split("/");
+					parts.pop();
+					if (parts.length) await game.promises.ensureDirectory(`${base}/${parts.join("/")}`);
+				},
+				listFiles = async dir => {
+					const result = [];
+					const walk = async current => {
+						const [folders, files] = await game.promises.getFileList(current);
+						for (const file of files) result.push(`${current}/${file}`.replace(`${dir}/`, ""));
+						for (const folder of folders) await walk(`${current}/${folder}`);
+					};
+					try {
+						await walk(dir);
+					} catch (e) {
+						if (e && (e.code === "ENOENT" || /not\s*found/i.test(String(e.message)))) return [];
+						throw e;
+					}
+					return result;
+				},
+				removeDirSafe = dir => game.promises.removeDir(dir).catch(() => {});
+			this.textContent = "恢复中...";
+			try {
+				const rollback = state.stage === "installing" && confirm("检测到上次更新在安装阶段中断，是否从备份回滚到更新前状态？\n\n选择“取消”将仅清理临时文件。");
+				if (rollback) {
+					for (const file of await listFiles(backupDir)) {
+						const data = await game.promises.readFile(`${backupDir}/${file}`);
+						await ensureDirByFile(extDir, file);
+						await game.promises.writeFile(data, file.includes("/") ? `${extDir}/${file.split("/").slice(0, -1).join("/")}` : extDir, file.split("/").pop());
+					}
+				}
+				await removeDirSafe(tempDir);
+				await removeDirSafe(backupDir);
+				delete lib.config[stateKey];
+				await game.promises.saveConfig(stateKey);
+				this.innerHTML = '<button type="button">恢复中断的更新</button>';
+				this.hide();
+				alert(rollback ? "已回滚到更新前的文件，即将重启游戏" : "已清理残留的更新临时文件");
+				if (rollback) game.reload();
+			} catch (e) {
+				console.error(e);
+				this.innerHTML = '<button type="button">恢复中断的更新</button>';
+				alert(`恢复失败：\n${e.message || e}`);
+			}
+		},
+	};
+}
 export let config = block;
