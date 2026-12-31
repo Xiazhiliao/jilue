@@ -13,6 +13,42 @@ export async function precontent(config, originalPack) {
 
 	lib.init.css(lib.assetURL + "extension/极略", "extension");
 
+	lib.namePrefix.set("极略SR", {
+		getSpan(prefix, name) {
+			const span = document.createElement("span"),
+				style = span.style;
+			style.writingMode = style.webkitWritingMode = "horizontal-tb";
+			style.fontFamily = "MotoyaLMaru";
+			style.transform = "scaleY(0.85)";
+			span.dataset.nature = "keymm";
+			span.textContent = "SR";
+			return span.outerHTML;
+		},
+	});
+	lib.namePrefix.set("极略SK", {
+		getSpan(prefix, name) {
+			const span = document.createElement("span"),
+				style = span.style;
+			style.color = "#fbefef";
+			style.writingMode = style.webkitWritingMode = "horizontal-tb";
+			style.fontFamily = "MotoyaLMaru";
+			style.transform = "scaleY(0.85)";
+			span.dataset.nature = "firemm";
+			span.textContent = "SK";
+			return span.outerHTML;
+		},
+	});
+	lib.namePrefix.set("极略SP", {
+		getSpan(prefix, name) {
+			const span = document.createElement("span"),
+				style = span.style;
+			style.writingMode = style.webkitWritingMode = "horizontal-tb";
+			style.fontFamily = "MotoyaLMaru";
+			style.transform = "scaleY(0.85)";
+			span.textContent = "SP";
+			return span.outerHTML;
+		},
+	});
 	lib.namePrefix.set("极略SK神", {
 		getSpan(prefix, name) {
 			return `${get.prefixSpan("极略SK", name)}${get.prefixSpan("神", name)}`;
@@ -21,21 +57,6 @@ export async function precontent(config, originalPack) {
 	lib.namePrefix.set("极略SP神", {
 		getSpan(prefix, name) {
 			return `${get.prefixSpan("极略SP", name)}${get.prefixSpan("神", name)}`;
-		},
-	});
-	lib.namePrefix.set("极略SR", {
-		getSpan: () => {
-			return `<span style="writing-mode:horizontal-tb;-webkit-writing-mode:horizontal-tb;font-family:MotoyaLMaru;transform:scaleY(0.85)" data-nature="keymm">SR</span>`;
-		},
-	});
-	lib.namePrefix.set("极略SK", {
-		getSpan: () => {
-			return `<span style="color:#fbefef;writing-mode:horizontal-tb;-webkit-writing-mode:horizontal-tb;font-family:MotoyaLMaru;transform:scaleY(0.85)" data-nature="firemm">SK</span>`;
-		},
-	});
-	lib.namePrefix.set("极略SP", {
-		getSpan: () => {
-			return `<span style="writing-mode:horizontal-tb;-webkit-writing-mode:horizontal-tb;font-family:MotoyaLMaru;transform:scaleY(0.85)">SP</span>`;
 		},
 	});
 	lib.namePrefix.set("极略★SK", {
@@ -66,29 +87,22 @@ export async function precontent(config, originalPack) {
 			image: `${lib.assetURL}extension/极略/image/other/jlsgsy.png`,
 		});
 		lib.namePrefix.set("极略SY", {
-			getSpan: () => {
+			getSpan(prefix, name) {
 				const span = document.createElement("span"),
-					style = span.style;
-				style.color = "#8B4A51";
+					style = span.style,
+					isBaonu = name.endsWith("baonu");
+				style.color = isBaonu ? "#B22222" : "#8B4A51";
 				style.writingMode = style.webkitWritingMode = "horizontal-tb";
 				style.fontFamily = "MotoyaLMaru";
 				style.transform = "scaleY(0.85)";
-				span.dataset.nature = "keymm";
+				span.dataset.nature = isBaonu ? "orangemm" : "keymm";
 				span.innerHTML = "SY";
 				return span.outerHTML;
 			},
 		});
 		lib.namePrefix.set("极略SY暴怒", {
-			getSpan: () => {
-				const span = document.createElement("span"),
-					style = span.style;
-				style.color = "#B22222";
-				style.writingMode = style.webkitWritingMode = "horizontal-tb";
-				style.fontFamily = "MotoyaLMaru";
-				style.transform = "scaleY(0.85)";
-				span.dataset.nature = "orangemm";
-				span.innerHTML = "SY";
-				return span.outerHTML;
+			getSpan(prefix, name) {
+				return get.prefixSpan("极略SY", name);
 			},
 		});
 	}
@@ -974,340 +988,6 @@ export async function precontent(config, originalPack) {
 				}
 			}, ele);
 		},
-		showRepo() {
-			const mirrorURL = lib.extensionPack["极略"] && lib.extensionPack["极略"].mirrorURL;
-			if (!mirrorURL) {
-				return;
-			}
-			this.openLink(mirrorURL);
-		},
-		openLink(url) {
-			if (window.cordova) {
-				if (cordova.InAppBrowser) {
-					return cordova.InAppBrowser.open(url, "_system");
-				}
-				return;
-			}
-			if (window.require) {
-				return require("electron").shell.openExternal(url);
-			}
-			return window.open(url);
-		},
-		checkUpdate(refNode) {
-			if (!("noModule" in HTMLScriptElement.prototype)) {
-				alert("游戏运行时/系统webview过老无法自动更新");
-				return;
-			}
-			import("../modules/idb-keyval.js");
-			const version = lib.extensionPack["极略"].version;
-			refNode.insertAdjacentHTML("afterend", `<div>当前版本${version}<br>正在获取最新版本号</div>`);
-			const cNode = refNode.nextSibling;
-			const responsePromise = fetch("https://api.github.com/repos/xiaoas/jilue/releases/latest", {
-				headers: {
-					accept: "application/vnd.github.v3+json",
-					"accept-language": "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7",
-					"cache-control": "no-cache",
-					pragma: "no-cache",
-				},
-				method: "GET",
-			});
-			// TODO: only update to version with same major version
-			let successHandler = response => {
-				if (response.status >= 300) {
-					cNode.innerHTML += ` 失败<br>${response.status} ${response.statusText}`;
-					return Promise.reject(response);
-				} else {
-					cNode.innerHTML += " 成功";
-					return response;
-				}
-			};
-			let errorHandler = error => {
-				cNode.innerHTML += ` 失败<br>${error}`;
-				console.log(error);
-				return Promise.reject(error);
-			};
-			responsePromise
-				.then(successHandler, errorHandler)
-				.then(response => response.json())
-				.then(data => {
-					let latestVersion = data.tag_name;
-					if (latestVersion.startsWith("v")) {
-						latestVersion = latestVersion.slice(1);
-					}
-					if (latestVersion > version) {
-						refNode.innerHTML = `更新至 ${latestVersion}<br>`;
-						window.jlsg.updateData = data;
-						const newFunc = `jlsg.updateGuard(this)`;
-						refNode.setAttribute("onClick", newFunc);
-					} else {
-						refNode.innerHTML = `当前已经是最新版<br>`;
-					}
-				});
-		},
-		async updateGuard(refNode) {
-			if (!this.update) {
-				return;
-			}
-			if (!this.update.guard) {
-				this.update.guard = true;
-				await this.update(refNode);
-				this.update.guard = false;
-			}
-		},
-		async update(refNode) {
-			// TODO
-			const latestTag = window.jlsg.updateData.tag_name;
-			let currentTag = "v" + lib.extensionPack["极略"].version;
-			const response = await fetch("https://api.github.com/repos/xiaoas/jilue/tags", {
-				headers: {
-					accept: "application/vnd.github.v3+json",
-					"accept-language": "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7",
-				},
-				method: "GET",
-			});
-			let tags = await response.json();
-			tags = tags.map(t => t.name);
-			if (!tags.includes(currentTag)) {
-				if (tags.every(t => t > currentTag)) {
-					refNode.insertAdjacentHTML("afterend", `<div>没有找到适用当前版本的更新讯息${currentTag}</div>`);
-				}
-				currentTag = tags.filter(t => t < currentTag).reduce((a, b) => (a < b ? b : a));
-			}
-			// const compareURI = `https://api.github.com/repos/xiaoas/jilue/compare/v2.1.0208...v2.2.0631`
-			const compareURI = `https://api.github.com/repos/xiaoas/jilue/compare/${currentTag}...${latestTag}`;
-			let cNode, data;
-			try {
-				refNode.insertAdjacentHTML("afterend", `<div>获取文件列表</div>`);
-				cNode = refNode.nextSibling;
-				let response = await fetch(compareURI, {
-					headers: {
-						accept: "application/vnd.github.v3+json",
-						"accept-language": "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7",
-					},
-					method: "GET",
-				});
-				data = await response.json();
-				cNode.innerHTML += " 成功";
-			} catch (e) {
-				console.log(e);
-				cNode.innerHTML += " 失败";
-				return;
-			}
-			const files = data.files;
-			game.saveExtensionConfig("极略", "pendingFiles", JSON.stringify(files));
-			let idbKeyval;
-			try {
-				idbKeyval = await import("../modules/idb-keyval.js");
-			} catch (e) {
-				idbKeyval = await import("https://cdn.jsdelivr.net/npm/idb-keyval@5/+esm");
-			}
-			const required = files.filter(f => ["added", "modified"].includes(f.status));
-			let blobs = await idbKeyval.getMany(required.map(f => f.sha));
-			// const downloads = required.map((f,i) => blobs[i] || fetch(f.raw_url))
-			const myMap = new Map();
-			const waitBuffer = [];
-			// for (let f of required) {
-			//   if (f.raw_url.includes("raw.githubusercontent.com")) {
-			//     f.raw_url.replace("raw.githubusercontent.com", "raw.fastgit.org")
-			//   }
-			// }
-			const maxConcurrent = 5,
-				maxRetry = 3;
-			for (let [i, f] of required.entries()) {
-				if (!blobs[i]) {
-					if (myMap.size < maxConcurrent) {
-						myMap.set(fetch(f.raw_url), f);
-					} else {
-						waitBuffer.push(f);
-					}
-				}
-			}
-			// required.forEach((f, i) => blobs[i] || myMap.set(fetch(f.raw_url), f))
-			refNode.insertAdjacentHTML("afterend", `<div>正在下载<span>0</span>/${required.length}请耐心等待</div><br>`);
-			cNode = refNode.nextSibling;
-			const [valNode] = cNode.getElementsByTagName("span");
-			const finishedCnt = {
-				_v: null,
-				get v() {
-					return this._v;
-				},
-				set v(_v) {
-					this._v = _v;
-					valNode.innerHTML = _v.toString();
-				},
-			};
-			let downloadError = 0;
-			finishedCnt.v = required.length - myMap.size - waitBuffer.length;
-			while (myMap.size) {
-				let [completed] = await Promise.any(
-					Array.from(myMap.keys()).map(p =>
-						p.then(
-							res => [p],
-							res => [p]
-						)
-					)
-				);
-				let f = myMap.get(completed);
-				myMap.delete(completed);
-				try {
-					let value = await completed;
-					// value = await value.blob()
-					// save as arrayBuffer
-					value = await value.arrayBuffer();
-					++finishedCnt.v;
-					idbKeyval.set(f.sha, value);
-					console.log(`${f.filename} downloaded and stored.`);
-				} catch (e) {
-					// console.log(f, e)
-					f.retry = f.retry || 0;
-					++f.retry;
-					console.log(`${f.filename} download No.${f.retry} failed`);
-					if (f.retry >= maxRetry) {
-						++downloadError;
-					} else {
-						let nextURL = f.raw_url;
-						nextURL = nextURL.replace("github.com", "hub.fastgit.org");
-						myMap.set(fetch(nextURL), f);
-					}
-				} finally {
-					if (myMap.size < maxConcurrent && waitBuffer.length) {
-						let f = waitBuffer.pop();
-						myMap.set(fetch(f.raw_url), f);
-					}
-				}
-			}
-			if (downloadError != 0) {
-				cNode.innerHTML += `失败${downloadError} 下次运气会更好`;
-				return;
-			}
-			// actually array Buffers
-			blobs = await idbKeyval.getMany(required.map(f => f.sha));
-			if (blobs.some(b => !b)) {
-				cNode.innerHTML += " 失败<br> Error blob not found";
-				return;
-			}
-			let blobMap = new Map(required.map((f, i) => [f.sha, blobs[i]]));
-			if (!game.download) {
-				throw new Error("Not implemented");
-			}
-			cNode.innerHTML += " 成功<br>请酌情等待五秒后再重启不是不可以探测安装完了但是我太懒了";
-			console.log("writing files");
-			if (lib.node && lib.node.fs) {
-				let prefix = __dirname + "/extension/极略/";
-				for (let [i, f] of files.entries()) {
-					switch (f.status) {
-						case "added":
-						case "modified": {
-							let blob = blobMap.get(f.sha);
-							lib.node.fs.writeFile(prefix + f.filename, Buffer.from(blob), e => e && console.log(f, e));
-							break;
-						}
-						case "removed":
-							lib.node.fs.rm(prefix + f.filename, e => e && console.log(f, e));
-							break;
-						case "renamed":
-							lib.node.fs.rename(prefix + f.previous_filename, prefix + f.filename, e => e && console.log(f, e));
-							break;
-						default:
-							console.log(f);
-							break;
-					}
-				}
-			} else {
-				window.resolveLocalFileSystemURL(lib.assetURL, function (entry) {
-					entry.getDirectory("extension/极略/", {}, function (dirEntry) {
-						for (let [i, f] of files.entries()) {
-							switch (f.status) {
-								case "added":
-								case "modified": {
-									let blob = blobMap.get(f.sha);
-									dirEntry.getFile(f.filename, { create: true }, function (fileEntry) {
-										fileEntry.createWriter(function (fileWriter) {
-											fileWriter.write(blob);
-										});
-									});
-									break;
-								}
-								case "removed":
-									dirEntry.getFile(f.filename, function (fileEntry) {
-										fileEntry.remove();
-									});
-									break;
-								case "renamed":
-									dirEntry.getFile(f.previous_filename, function (fileEntry) {
-										fileEntry.moveTo(dirEntry, f.filename);
-									});
-									break;
-								default:
-									console.log(f);
-									break;
-							}
-						}
-					});
-				});
-			}
-			idbKeyval.clear();
-		},
-		showRepoElement(refElement) {
-			let potentialRepo = refElement.nextElementSibling;
-			if (potentialRepo && potentialRepo.id == "repo-link") {
-				potentialRepo.remove();
-			} else {
-				refElement.insertAdjacentHTML("afterend", `<a id="repo-link" onclick="lib.jlsg.showRepo()" style="cursor: pointer;text-decoration: underline;display:block">Visit Repository</a>`);
-				// refElement.nextElementSibling.scrollIntoView({
-				//   behavior: 'smooth',
-				//   block: 'nearest',
-				// });
-			}
-		},
-		helpStr: {
-			mainStr(html) {
-				if (html.hth_more == undefined) {
-					let str = "";
-					if (lib.skill?._jlsg_zhuBuff?.list) {
-						for (let i of get.info("_jlsg_zhuBuff").list) {
-							str += `<br><b style="color: green" onclick="jlsg.helpStr.skillStr(this, '` + i + `')">▶` + get.translation(i) + "</b>";
-						}
-						str = '<hr><li>极略主公buff：<br>极略的特殊机制，当极略武将作为主公时，可以从三个随机主公技中选择并获得一个（如果游戏为双将模式，则额外选择一个主公技）<br>神势力角色当主公时，所有其他角色均视为与其势力相同，神势力角色可以响应所有势力的主公的主公技<br>详见：<a href="https://www.bilibili.com/opus/844481636614537270/?from=readlist">极略主公buff详情</a><br><li>极略主公技能一览：<br>' + str;
-					}
-					const more = ui.create.div(
-						".hth_more",
-						`本拓展基于民间极略的某魔改版，因为当时那位作者说“修复了所有的bug”<br>
-					事实证明这种说法比较离谱<br>
-					——xiaoas<br>
-					本拓展QQ群：<br>
-					无名杀极略拓展交流群 392224094<br>
-					无名杀极略2群 702142668<br>
-					github仓库：<a href="https://github.com/Xiazhiliao/jilue/tree/PR-Branch">点击此处进入</a><br>
-					<li>许愿：<br>
-					许愿是SP神孙尚香的独特机制，效果为从<b style="color: red">征伐</b>、<b style="color: green">宁息</b>、<b style="color: purple">混沌</b>三种命运中选择一个分支，并从随机给出的三个具体效果中获得一个。<br>
-					<br>
-					<li>临时牌：<br>
-					是指在游戏中额外生成的卡牌。<br>
-					临时牌在置入弃牌堆后移除，在其他区域里和正常的卡牌没有区别。<br>
-					<br>
-					` + str
-					);
-					html.hth_more = more;
-				}
-				if (html.hth_more_mode === undefined) {
-					html.hth_more_mode = true;
-					html.parentNode.insertBefore(html.hth_more, html.nextSibling);
-					html.innerHTML = '<div class="hth_menu" onclick="jlsg.helpStr.mainStr(this)">▼帮助内容</div>';
-				} else {
-					html.parentNode.removeChild(html.hth_more);
-					delete html.hth_more_mode;
-					html.innerHTML = '<div class="hth_menu" onclick="jlsg.helpStr.mainStr(this)">▶帮助内容</div>';
-				}
-			},
-			skillStr(html, skill) {
-				if (html.innerHTML[0] == "▶") {
-					html.innerHTML = "▼" + get.translation(skill) + '<br><b style="color: white;font-weight: normal">' + get.translation(skill + "_info") + "</b>";
-				} else {
-					html.innerHTML = "▶" + get.translation(skill);
-				}
-			},
-		},
 		debuffSkill: {
 			trigger: { player: ["damageBefore", "loseHpBefore", "loseMaxHpBefore", "loseBefore", "changeSkillsBefore", "linkBefore", "turnOverBefore", "disableSkillBefore"] },
 			filter(event, player) {
@@ -1687,7 +1367,6 @@ export async function precontent(config, originalPack) {
 		}
 	}
 	lib.jlsg = jlsg;
-	window.jlsg = jlsg;
 
 	//资料卡换肤
 	//因本体资料卡换肤只停留于表层，故这部分无法实现

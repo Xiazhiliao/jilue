@@ -3,3 +3,4 @@ raw/
 .eslintrc.json
 eslint.config.mjs
 /skin
+/update_manifest.json

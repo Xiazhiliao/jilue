@@ -20,7 +20,6 @@ export default {
 				return player.isZhu2() && get.nameList(player).some(name => name.startsWith("jlsg"));
 			},
 			forced: true,
-			//适应helpStr，方便调用
 			list: ["jlsg_yuren", "jlsg_yongbin", "jlsg_ruoyu", "jlsg_hujia", "jlsg_jianxiong", "jlsg_songwei", "jlsg_jiuyuan", "jlsg_fuzheng", "jlsg_xieli", "jlsg_huangtian", "jlsg_mingmen", "jlsg_hunlie"],
 			async content(event, trigger, player) {
 				let list = get.info("_jlsg_zhuBuff").list.filter(skill => !player.hasSkill(skill, null, false, false));
