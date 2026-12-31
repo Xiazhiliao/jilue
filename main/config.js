@@ -58,6 +58,344 @@ let block = {
 				dialog.open();
 			},
 		},
+		checkUpdate: {
+			clear: true,
+			name: '<button type="button">检查扩展更新</button>',
+			async onclick() {
+				if (this.textContent !== "检查扩展更新") return;
+				const extname = "极略",
+					repo = "Xiazhiliao/jilue",
+					branch = "PR-Branch",
+					apiBase = `https://api.github.com/repos/${repo}`,
+					rawBase = `https://raw.githubusercontent.com/${repo}/${branch}`,
+					extDir = `extension/${extname}`,
+					tempDir = `${extDir}/update_temp`,
+					backupDir = `${extDir}/update_backup`,
+					stateKey = `extension_${extname}_update_state`,
+					commitKey = `extension_${extname}_update_commit`,
+					manifestKey = `extension_${extname}_update_manifest`;
+				//忽略用户自定义皮肤与更新临时目录，避免清理时被误删
+				const shouldIgnore = path => [".git", "update_temp", "update_backup"].includes(path) || path.startsWith(".git/") || path.startsWith("skin/") || path.startsWith("update_temp/") || path.startsWith("update_backup/");
+				const resetButton = () => {
+					this.innerHTML = '<button type="button">检查扩展更新</button>';
+				};
+				const saveState = async state => {
+					lib.config[stateKey] = state;
+					await game.promises.saveConfig(stateKey, state);
+				};
+				const ensureDirByFile = async (base, file) => {
+					const parts = file.split("/");
+					parts.pop();
+					if (parts.length) await game.promises.ensureDirectory(`${base}/${parts.join("/")}`);
+				};
+				const listFiles = async dir => {
+					const result = [];
+					const walk = async current => {
+						const [folders, files] = await game.promises.getFileList(current);
+						for (const file of files) result.push(`${current}/${file}`.replace(`${dir}/`, ""));
+						for (const folder of folders) await walk(`${current}/${folder}`);
+					};
+					try {
+						await walk(dir);
+					} catch (e) {
+						if (e && (e.code === "ENOENT" || /not\s*found/i.test(String(e.message)))) return [];
+						throw e;
+					}
+					return result;
+				};
+				const removeDirSafe = dir => game.promises.removeDir(dir).catch(() => {});
+				const copyFiles = async (fromDir, toDir, files) => {
+					for (const file of files) {
+						const data = await game.promises.readFile(`${fromDir}/${file}`);
+						await ensureDirByFile(toDir, file);
+						await game.promises.writeFile(data, file.includes("/") ? `${toDir}/${file.split("/").slice(0, -1).join("/")}` : toDir, file.split("/").pop());
+					}
+				};
+				const fetchJson = async (url, label) => {
+					const res = await fetch(url, { cache: "no-store" });
+					if (!res.ok) throw new Error(`获取${label}失败（HTTP ${res.status}）`);
+					return res.json();
+				};
+				//将commit的ISO时间转换为东八区时间文本
+				const formatCommitTime = date => {
+					const value = new Date(date);
+					if (isNaN(value.getTime())) return String(date || "");
+					const parts = new Intl.DateTimeFormat("zh-CN", {
+						timeZone: "Asia/Shanghai",
+						year: "numeric",
+						month: "2-digit",
+						day: "2-digit",
+						hour: "2-digit",
+						minute: "2-digit",
+						second: "2-digit",
+						hour12: false,
+					}).formatToParts(value);
+					const time = Object.fromEntries(parts.filter(part => part.type !== "literal").map(part => [part.type, part.value]));
+					return `${time.year}/${time.month}/${time.day} ${time.hour}:${time.minute}:${time.second}`;
+				};
+				//计算Git blob对象的SHA-1，用于校验下载文件的完整性；不支持WebCrypto时跳过校验
+				const gitBlobSha = async data => {
+					if (!globalThis.crypto?.subtle) return null;
+					const header = new TextEncoder().encode(`blob ${data.byteLength}\0`);
+					const buffer = new Uint8Array(header.byteLength + data.byteLength);
+					buffer.set(header, 0);
+					buffer.set(new Uint8Array(data), header.byteLength);
+					const digest = await globalThis.crypto.subtle.digest("SHA-1", buffer);
+					return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+				};
+				//带commit列表的更新确认框
+				const confirmUpdateWithCommits = (title, commits) =>
+					new Promise(resolve => {
+						const mask = ui.create.div(ui.window);
+						mask.style.position = "absolute";
+						mask.style.left = "0";
+						mask.style.top = "0";
+						mask.style.width = "100%";
+						mask.style.height = "100%";
+						mask.style.background = "rgba(0,0,0,0.5)";
+						mask.style.zIndex = 1145141919809;
+						const dialog = ui.create.div(mask);
+						dialog.style.position = "absolute";
+						dialog.style.left = "50%";
+						dialog.style.top = "50%";
+						dialog.style.transform = "translate(-50%, -50%)";
+						dialog.style.width = "min(720px, 90%)";
+						dialog.style.maxHeight = "80%";
+						dialog.style.display = "flex";
+						dialog.style.flexDirection = "column";
+						dialog.style.gap = "12px";
+						dialog.style.padding = "16px";
+						dialog.style.boxSizing = "border-box";
+						dialog.style.background = "rgba(0,0,0,0.85)";
+						dialog.style.borderRadius = "12px";
+						dialog.style.color = "white";
+						const titleDiv = ui.create.div(dialog);
+						titleDiv.style.position = "relative";
+						titleDiv.style.textAlign = "center";
+						titleDiv.style.fontSize = "22px";
+						titleDiv.innerHTML = title;
+						const infoDiv = ui.create.div(dialog);
+						infoDiv.style.position = "relative";
+						infoDiv.style.textAlign = "center";
+						infoDiv.style.fontSize = "15px";
+						infoDiv.style.opacity = "0.8";
+						infoDiv.textContent = `本次更新包含 ${commits.length} 条commit（按时间从新到旧排列）`;
+						const listDiv = ui.create.div(dialog);
+						listDiv.style.position = "relative";
+						listDiv.style.flex = "1";
+						listDiv.style.minHeight = "0";
+						listDiv.style.overflowY = "auto";
+						listDiv.style.display = "flex";
+						listDiv.style.flexDirection = "column";
+						listDiv.style.gap = "10px";
+						listDiv.style.padding = "8px 4px";
+						listDiv.style.borderTop = "1px solid rgba(255,255,255,0.25)";
+						listDiv.style.borderBottom = "1px solid rgba(255,255,255,0.25)";
+						commits.forEach(commit => {
+							const item = ui.create.div(listDiv);
+							item.style.position = "relative";
+							item.style.padding = "8px 12px";
+							item.style.border = "1px solid #999";
+							item.style.borderRadius = "8px";
+							item.style.background = "rgba(0,0,0,0.35)";
+							const head = ui.create.div(item);
+							head.style.position = "relative";
+							head.style.display = "flex";
+							head.style.flexWrap = "wrap";
+							head.style.alignItems = "baseline";
+							head.style.gap = "8px";
+							const time = ui.create.div(head);
+							time.style.position = "relative";
+							time.style.fontSize = "14px";
+							time.style.opacity = "0.75";
+							time.style.whiteSpace = "nowrap";
+							time.textContent = formatCommitTime(commit.commit?.committer?.date || commit.commit?.author?.date);
+							const name = ui.create.div(head);
+							name.style.position = "relative";
+							name.style.fontSize = "17px";
+							name.style.fontWeight = "bold";
+							name.style.wordBreak = "break-word";
+							name.textContent = String(commit.commit?.message || "（无标题）").split("\n")[0];
+							const body = String(commit.commit?.message || "")
+								.split("\n")
+								.slice(1)
+								.join("\n")
+								.trim();
+							if (body) {
+								const desc = ui.create.div(item);
+								desc.style.position = "relative";
+								desc.style.marginTop = "6px";
+								desc.style.fontSize = "14px";
+								desc.style.whiteSpace = "pre-wrap";
+								desc.style.wordBreak = "break-word";
+								desc.style.opacity = "0.9";
+								desc.textContent = body;
+							}
+						});
+						const buttons = ui.create.div(dialog);
+						buttons.style.position = "relative";
+						buttons.style.display = "flex";
+						buttons.style.justifyContent = "center";
+						buttons.style.gap = "16px";
+						const createButton = (text, background) => {
+							const button = ui.create.div(buttons);
+							button.style.position = "relative";
+							button.style.padding = "8px 24px";
+							button.style.borderRadius = "8px";
+							button.style.background = background;
+							button.style.color = "white";
+							button.style.fontSize = "18px";
+							button.style.cursor = "pointer";
+							button.style.userSelect = "none";
+							button.innerHTML = text;
+							return button;
+						};
+						const close = result => {
+							document.removeEventListener("keydown", onKeyDown);
+							dialog.remove();
+							mask.remove();
+							resolve(result);
+						};
+						const onKeyDown = e => {
+							if (e.key === "Escape") close(false);
+						};
+						createButton("安装仓库版本", "#4caf50").onclick = () => close(true);
+						createButton("取消", "#777").onclick = () => close(false);
+						document.addEventListener("keydown", onKeyDown);
+						mask.onclick = () => close(false);
+						dialog.onclick = e => e.stopPropagation();
+					});
+				try {
+					this.textContent = "检查更新中...";
+					const headCommit = await fetchJson(`${apiBase}/commits?sha=${branch}&per_page=1`, "远程提交信息");
+					const remoteHead = Array.isArray(headCommit) && headCommit[0]?.sha;
+					if (!remoteHead) throw new Error("远程提交信息无效");
+					const remoteInfo = await fetchJson(`${rawBase}/info.json?t=${Date.now()}`, "远程info.json");
+					if (!remoteInfo || typeof remoteInfo !== "object" || Array.isArray(remoteInfo)) throw new Error("远程info.json数据无效");
+					const localSha = lib.config[commitKey] || "";
+					const localVersion = lib.extensionPack[extname]?.version || "";
+					const isLatest = localSha ? localSha === remoteHead : Boolean(remoteInfo.version) && remoteInfo.version === localVersion;
+					let newCommits = [],
+						compareData = null;
+					if (!isLatest && localSha) {
+						this.textContent = "获取更新内容中...";
+						try {
+							compareData = await fetchJson(`${apiBase}/compare/${localSha}...${remoteHead}`, "更新对比信息");
+							newCommits = Array.isArray(compareData.commits) ? compareData.commits : [];
+						} catch (e) {
+							//对比信息获取失败时退化为普通确认框，不影响更新
+							console.warn(e);
+						}
+					}
+					let confirmed;
+					if (newCommits.length) {
+						confirmed = await confirmUpdateWithCommits("检测到仓库有更新，是否安装仓库版本？", newCommits);
+					} else {
+						confirmed = confirm(["当前扩展已是最新版本，是否重新安装扩展？", "检测到仓库有更新，是否安装仓库版本？"][isLatest ? 0 : 1]);
+					}
+					if (!confirmed) {
+						resetButton();
+						return;
+					}
+					this.textContent = "获取文件列表中...";
+					const treeData = await fetchJson(`${apiBase}/git/trees/${remoteHead}?recursive=1`, "远程文件列表");
+					const remoteTree = (Array.isArray(treeData.tree) ? treeData.tree : []).filter(item => item.type === "blob" && !shouldIgnore(item.path));
+					if (!remoteTree.length) throw new Error("远程文件列表为空");
+					const remoteMap = new Map(remoteTree.map(item => [item.path, item.sha]));
+					const manifest = lib.config[manifestKey];
+					const hasManifest = manifest && typeof manifest === "object" && !Array.isArray(manifest) && Object.keys(manifest).length > 0;
+					let needDownload = [];
+					if (hasManifest) {
+						for (const [path, sha] of remoteMap) {
+							if (manifest[path] !== sha) needDownload.push(path);
+						}
+					} else if (compareData && Array.isArray(compareData.files)) {
+						for (const file of compareData.files) {
+							if (remoteMap.has(file.filename)) needDownload.push(file.filename);
+						}
+					} else {
+						needDownload = [...remoteMap.keys()];
+					}
+					//每次更新都重新写入info.json，版本号不变时也能刷新本地记录
+					if (!needDownload.includes("info.json") && remoteMap.has("info.json")) needDownload.push("info.json");
+					const localFiles = (await listFiles(extDir)).filter(path => !shouldIgnore(path));
+					const deletedFiles = localFiles.filter(path => !remoteMap.has(path));
+					await saveState({
+						stage: "downloading",
+						time: Date.now(),
+						sha: remoteHead,
+					});
+					await removeDirSafe(tempDir);
+					await removeDirSafe(backupDir);
+					await game.promises.createDir(tempDir);
+					//先下载到临时目录，并按Git blob SHA校验
+					for (let i = 0; i < needDownload.length; i++) {
+						const file = needDownload[i];
+						const dir = file.split("/").slice(0, -1).join("/");
+						const targetDir = dir ? `${tempDir}/${dir}` : tempDir;
+						await ensureDirByFile(tempDir, file);
+						this.textContent = `正在下载：${file} (${i + 1}/${needDownload.length})`;
+						const url = `${rawBase}/${file.split("/").map(encodeURIComponent).join("/")}?t=${Date.now()}`;
+						const res = await fetch(url, { cache: "no-store" });
+						if (!res.ok) throw new Error(`下载失败：${file}`);
+						const data = await res.arrayBuffer();
+						const actual = await gitBlobSha(data);
+						if (actual && actual !== remoteMap.get(file)) throw new Error(`文件校验失败：${file}`);
+						await game.promises.writeFile(data, targetDir, file.split("/").pop());
+					}
+					this.textContent = "下载完毕，校验临时目录中...";
+					const tempInfo = JSON.parse(await game.promises.readFileAsText(`${tempDir}/info.json`));
+					if (!tempInfo || typeof tempInfo !== "object" || tempInfo.version !== remoteInfo.version) throw new Error("临时目录info.json校验失败");
+					await saveState({
+						stage: "installing",
+						time: Date.now(),
+						sha: remoteHead,
+					});
+					this.textContent = "校验完毕，备份旧扩展中...";
+					await game.promises.createDir(backupDir);
+					for (const file of [...new Set([...needDownload, ...deletedFiles])]) {
+						try {
+							const data = await game.promises.readFile(`${extDir}/${file}`);
+							await ensureDirByFile(backupDir, file);
+							await game.promises.writeFile(data, file.includes("/") ? `${backupDir}/${file.split("/").slice(0, -1).join("/")}` : backupDir, file.split("/").pop());
+						} catch (e) {}
+					}
+					this.textContent = "备份完毕，载入新内容中...";
+					await copyFiles(tempDir, extDir, needDownload);
+					for (const file of deletedFiles) {
+						if (file === "info.json") continue;
+						await game.promises.removeFile(`${extDir}/${file}`).catch(() => {});
+					}
+					this.textContent = "载入完毕，缓存清理中...";
+					await removeDirSafe(tempDir);
+					await removeDirSafe(backupDir);
+					lib.config[commitKey] = remoteHead;
+					lib.config[manifestKey] = Object.fromEntries(remoteMap);
+					await game.promises.saveConfig(commitKey, remoteHead);
+					await game.promises.saveConfig(manifestKey, lib.config[manifestKey]);
+					delete lib.config[stateKey];
+					await game.promises.saveConfig(stateKey);
+					this.textContent = "扩展更新完成";
+					alert("扩展更新完成！\n\n即将重启游戏");
+					game.reload();
+				} catch (e) {
+					console.error(e);
+					this.textContent = "扩展更新失败";
+					const state = lib.config[stateKey];
+					if (state && state.stage === "installing") {
+						try {
+							const backupFiles = await listFiles(backupDir);
+							await copyFiles(backupDir, extDir, backupFiles);
+						} catch (restoreError) {
+							console.error(restoreError);
+						}
+					}
+					await removeDirSafe(tempDir);
+					alert(`更新失败：\n${e.message || e}`);
+					resetButton();
+				}
+			},
+		},
 		characterList: {
 			name: "极略将池",
 			intro: "将本扩展检索武将的范围限制在标风+极略范围内",
