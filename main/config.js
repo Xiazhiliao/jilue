@@ -1,5 +1,63 @@
 import { lib, game, ui, get, ai, _status } from "../../../noname.js";
 let block = {
+		viewChangelog: {
+			clear: true,
+			name: "点击查看更新公告",
+			onclick() {
+				game.closeMenu();
+				const extname = "极略",
+					dialog = ui.create.dialog();
+				dialog.classList.add("fullwidth");
+				dialog.classList.add("fullheight");
+				dialog.add(ui.create.div(".placeholder"));
+				const controls = ui.controls.slice();
+				if (controls.length > 0) controls.forEach(i => i.hide());
+				const closeButton = ui.create.div(".menubutton.round", '<span style="font-size:22px;">×</span>', dialog, () => {
+					dialog.close();
+					if (controls.length > 0) controls.forEach(i => i.show());
+				});
+				closeButton.style.top = "40px";
+				closeButton.style.left = "calc(100% - 155px)";
+				dialog.add(`${extname} ${lib.extensionPack[extname].version} 更新公告`);
+				dialog.add(ui.create.div(".placeholder"));
+				const changeLogList = _status.jlsg_changelog;
+				if (!changeLogList?.length) {
+					dialog.addText("暂无更新公告");
+				} else {
+					changeLogList.forEach(item => {
+						switch (item.type) {
+							case "text": {
+								const list = Array.isArray(item.data) ? item.data : [item.data];
+								if (item.addText) {
+									list.forEach(value => dialog.addText(value));
+								} else {
+									list.forEach(value => {
+										const li = document.createElement("li");
+										li.innerHTML = value;
+										li.style.textAlign = item.textAlign || "center";
+										dialog.content.appendChild(li);
+									});
+								}
+								break;
+							}
+							case "players":
+								dialog.addSmall([item.data, "character"]);
+								dialog.classList.add("forcebutton");
+								dialog.classList.add("withbg");
+								break;
+							case "cards":
+								dialog.addSmall([item.data.map(value => [get.translation(get.type(value)), "", value]), "vcard"]);
+								dialog.classList.add("forcebutton");
+								dialog.classList.add("withbg");
+								break;
+							default:
+								return;
+						}
+					});
+				}
+				dialog.open();
+			},
+		},
 		characterList: {
 			name: "极略将池",
 			intro: "将本扩展检索武将的范围限制在标风+极略范围内",
