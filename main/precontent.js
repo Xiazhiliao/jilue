@@ -13,6 +13,42 @@ export async function precontent(config, originalPack) {
 
 	lib.init.css(lib.assetURL + "extension/极略", "extension");
 
+	lib.namePrefix.set("极略SR", {
+		getSpan(prefix, name) {
+			const span = document.createElement("span"),
+				style = span.style;
+			style.writingMode = style.webkitWritingMode = "horizontal-tb";
+			style.fontFamily = "MotoyaLMaru";
+			style.transform = "scaleY(0.85)";
+			span.dataset.nature = "keymm";
+			span.textContent = "SR";
+			return span.outerHTML;
+		},
+	});
+	lib.namePrefix.set("极略SK", {
+		getSpan(prefix, name) {
+			const span = document.createElement("span"),
+				style = span.style;
+			style.color = "#fbefef";
+			style.writingMode = style.webkitWritingMode = "horizontal-tb";
+			style.fontFamily = "MotoyaLMaru";
+			style.transform = "scaleY(0.85)";
+			span.dataset.nature = "firemm";
+			span.textContent = "SK";
+			return span.outerHTML;
+		},
+	});
+	lib.namePrefix.set("极略SP", {
+		getSpan(prefix, name) {
+			const span = document.createElement("span"),
+				style = span.style;
+			style.writingMode = style.webkitWritingMode = "horizontal-tb";
+			style.fontFamily = "MotoyaLMaru";
+			style.transform = "scaleY(0.85)";
+			span.textContent = "SP";
+			return span.outerHTML;
+		},
+	});
 	lib.namePrefix.set("极略SK神", {
 		getSpan(prefix, name) {
 			return `${get.prefixSpan("极略SK", name)}${get.prefixSpan("神", name)}`;
@@ -21,21 +57,6 @@ export async function precontent(config, originalPack) {
 	lib.namePrefix.set("极略SP神", {
 		getSpan(prefix, name) {
 			return `${get.prefixSpan("极略SP", name)}${get.prefixSpan("神", name)}`;
-		},
-	});
-	lib.namePrefix.set("极略SR", {
-		getSpan: () => {
-			return `<span style="writing-mode:horizontal-tb;-webkit-writing-mode:horizontal-tb;font-family:MotoyaLMaru;transform:scaleY(0.85)" data-nature="keymm">SR</span>`;
-		},
-	});
-	lib.namePrefix.set("极略SK", {
-		getSpan: () => {
-			return `<span style="color:#fbefef;writing-mode:horizontal-tb;-webkit-writing-mode:horizontal-tb;font-family:MotoyaLMaru;transform:scaleY(0.85)" data-nature="firemm">SK</span>`;
-		},
-	});
-	lib.namePrefix.set("极略SP", {
-		getSpan: () => {
-			return `<span style="writing-mode:horizontal-tb;-webkit-writing-mode:horizontal-tb;font-family:MotoyaLMaru;transform:scaleY(0.85)">SP</span>`;
 		},
 	});
 	lib.namePrefix.set("极略★SK", {
@@ -66,29 +87,22 @@ export async function precontent(config, originalPack) {
 			image: `${lib.assetURL}extension/极略/image/other/jlsgsy.png`,
 		});
 		lib.namePrefix.set("极略SY", {
-			getSpan: () => {
+			getSpan(prefix, name) {
 				const span = document.createElement("span"),
-					style = span.style;
-				style.color = "#8B4A51";
+					style = span.style,
+					isBaonu = name.endsWith("baonu");
+				style.color = isBaonu ? "#B22222" : "#8B4A51";
 				style.writingMode = style.webkitWritingMode = "horizontal-tb";
 				style.fontFamily = "MotoyaLMaru";
 				style.transform = "scaleY(0.85)";
-				span.dataset.nature = "keymm";
+				span.dataset.nature = isBaonu ? "orangemm" : "keymm";
 				span.innerHTML = "SY";
 				return span.outerHTML;
 			},
 		});
 		lib.namePrefix.set("极略SY暴怒", {
-			getSpan: () => {
-				const span = document.createElement("span"),
-					style = span.style;
-				style.color = "#B22222";
-				style.writingMode = style.webkitWritingMode = "horizontal-tb";
-				style.fontFamily = "MotoyaLMaru";
-				style.transform = "scaleY(0.85)";
-				span.dataset.nature = "orangemm";
-				span.innerHTML = "SY";
-				return span.outerHTML;
+			getSpan(prefix, name) {
+				return get.prefixSpan("极略SY", name);
 			},
 		});
 	}
