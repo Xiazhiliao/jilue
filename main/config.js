@@ -60,15 +60,16 @@ let block = {
 		},
 		checkUpdate: {
 			clear: true,
-			branch: "main",
 			name: '<button type="button">检查稳定版更新（main）</button>',
+			intro: "安装 main 稳定版；需要运行环境支持 WebCrypto 以校验文件完整性",
 			async onclick() {
-				const cfg = this._link?.config || {};
-				const branch = cfg.branch || "main";
-				const isDev = Boolean(cfg.isDev);
-				const buttonHTML = cfg.name || '<button type="button">检查扩展更新</button>';
-				const buttonText = String(buttonHTML).replace(/<[^>]*>/g, "");
-				if (this.textContent !== buttonText) return;
+				//不依赖 node._link：经典菜单渲染HTML，Vue菜单会把name当作纯文本，均从按钮文本识别分支
+				const raw = `${this.textContent || ""} ${this.innerHTML || ""}`;
+				const isDev = /PR-Branch|开发版/.test(raw);
+				const branch = isDev ? "PR-Branch" : "main";
+				const buttonHTML = isDev ? '<button type="button">检查开发版更新（PR-Branch）</button>' : '<button type="button">检查稳定版更新（main）</button>';
+				const buttonText = isDev ? "检查开发版更新（PR-Branch）" : "检查稳定版更新（main）";
+				if (this.textContent !== buttonText && this.textContent !== buttonHTML) return;
 				const extname = "极略",
 					repo = "Xiazhiliao/jilue",
 					apiBase = `https://api.github.com/repos/${repo}`,
@@ -135,11 +136,27 @@ let block = {
 					await game.promises.writeFile(new TextEncoder().encode(text).buffer, extDir, manifestFile);
 				};
 				let cancelled = false;
-				const controllers = new Set();
+				const controllers = new Set(),
+					waiters = new Set();
 				const cancelAll = () => {
 					cancelled = true;
 					for (const controller of controllers) controller.abort();
+					for (const waiter of waiters) {
+						clearTimeout(waiter.timer);
+						waiter.resolve();
+					}
+					waiters.clear();
 				};
+				//可被cancelAll立即中断的等待
+				const cancelableDelay = ms =>
+					new Promise(resolve => {
+						const waiter = { timer: null, resolve };
+						waiter.timer = setTimeout(() => {
+							waiters.delete(waiter);
+							resolve();
+						}, ms);
+						waiters.add(waiter);
+					});
 				//带超时与重试的请求，受全局取消开关控制
 				const fetchWithRetry = async (url, label, retries = 2) => {
 					for (let attempt = 0; attempt <= retries; attempt++) {
@@ -154,7 +171,7 @@ let block = {
 						} catch (e) {
 							if (cancelled) throw new Error("已取消更新");
 							if (attempt === retries) throw new Error(`${label}失败：${e.message || e}`);
-							await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+							await cancelableDelay(500 * (attempt + 1));
 						} finally {
 							clearTimeout(timer);
 							controllers.delete(controller);
@@ -531,6 +548,11 @@ let block = {
 						}
 					}
 					await removeDirSafe(tempDir);
+					//下载阶段失败或取消不会改动扩展文件，清理后直接清除状态，避免下次启动时误报残留
+					if (!state || state.stage === "downloading") {
+						delete lib.config[stateKey];
+						await game.promises.saveConfig(stateKey);
+					}
 					if (e.message !== "已取消更新") alert(`更新失败：\n${e.message || e}`);
 					resetButton();
 				}
@@ -538,10 +560,8 @@ let block = {
 		},
 		checkUpdateDev: {
 			clear: true,
-			branch: "PR-Branch",
-			isDev: true,
 			name: '<button type="button">检查开发版更新（PR-Branch）</button>',
-			intro: "开发版分支，可能包含尚未修复的崩溃问题，请谨慎使用",
+			intro: "开发版分支，可能包含尚未修复的崩溃问题；需要运行环境支持 WebCrypto 以校验文件完整性",
 		},
 		characterList: {
 			name: "极略将池",
@@ -1255,7 +1275,15 @@ if (lib.config["extension_极略_update_state"]) {
 				removeDirSafe = dir => game.promises.removeDir(dir).catch(() => {});
 			this.textContent = "恢复中...";
 			try {
-				const rollback = state.stage === "installing" && confirm("检测到上次更新在安装阶段中断，是否从备份回滚到更新前状态？\n\n选择“取消”将仅清理临时文件。");
+				let rollback = false;
+				if (state.stage === "installing") {
+					rollback = confirm("检测到上次更新在安装阶段中断，是否从备份回滚到更新前状态？\n\n选择“取消”将仅清理临时文件。");
+					//仅清理不会还原已写入的文件，需让用户明确知晓并二次确认
+					if (!rollback && !confirm("仅清理临时文件不会还原已写入的部分更新文件，下次更新可凭manifest的SHA差异自愈。是否仍要仅清理？")) {
+						this.innerHTML = '<button type="button">恢复中断的更新</button>';
+						return;
+					}
+				}
 				if (rollback) {
 					for (const file of await listFiles(backupDir)) {
 						const data = await game.promises.readFile(`${backupDir}/${file}`);
