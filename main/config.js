@@ -551,7 +551,8 @@ let block = {
 					const state = lib.config[stateKey];
 					if (state && state.stage === "installing") {
 						try {
-							const backupFiles = await listFiles(backupDir, shouldIgnore);
+							//备份中的旧manifest必须一并还原，否则回滚后文件与清单SHA不一致
+							const backupFiles = await listFiles(backupDir, path => path !== manifestFile && shouldIgnore(path));
 							await copyFiles(backupDir, extDir, backupFiles);
 							await removeDirSafe(backupDir);
 							delete lib.config[stateKey];
